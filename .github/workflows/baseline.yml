@@ -16,6 +16,8 @@ jobs:
           python-version: '3.13'
       - run: python3 tools/verify_project.py
       - run: python3 -m compileall -q tools
+      - name: Verify strict release configuration regressions
+        run: python3 tools/test_verify_release.py -v
       - run: test -s third_party/rime-pinyin-simp/LICENSE && test -s THIRD_PARTY_NOTICES.md
   backend:
     runs-on: ubuntu-24.04
