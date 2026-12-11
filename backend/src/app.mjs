@@ -1,5 +1,6 @@
 import { validateTranslationRequest, badRequest } from "./request.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
+import { createClientAddressResolver } from "./client-address.mjs";
 import { createAccessPolicy } from "./access-policy.mjs";
 
 const json = (response, status, body, headers = {}) => {
@@ -30,6 +31,7 @@ function bearer(request) {
 }
 
 export function createApp({ provider, entitlementService, lifecycleService, config, accessPolicy = createAccessPolicy(config) }) {
+  const clientAddress = createClientAddressResolver(config.trustedProxyAddresses);
   const ipLimit = createRateLimiter({ maxRequests: config.rateLimitRequests, windowMs: config.rateLimitWindowMs });
   const entitlementLimit = createRateLimiter({ maxRequests: config.entitlementVerifyRequests || 10, windowMs: config.entitlementVerifyWindowMs || 60_000 });
 
@@ -56,7 +58,7 @@ export function createApp({ provider, entitlementService, lifecycleService, conf
         if (config.appClientToken && request.headers["x-client-token"] !== config.appClientToken) {
           throw badRequest("unauthorized", "Invalid client token.", 401);
         }
-        const key = request.socket?.remoteAddress || "unknown";
+        const key = clientAddress(request);
         const limit = entitlementLimit(key);
         if (!limit.allowed) {
           const retryAfter = Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000));
@@ -69,20 +71,18 @@ export function createApp({ provider, entitlementService, lifecycleService, conf
         return json(response, 404, { error: { code: "not_found", message: "Not found." } });
       }
 
-      let access = null;
-      if (config.accessMode === "store") {
-        access = await accessPolicy.authorize(bearer(request));
-      } else if (config.appClientToken && request.headers["x-client-token"] !== config.appClientToken) {
+      if (config.accessMode !== "store" && config.appClientToken && request.headers["x-client-token"] !== config.appClientToken) {
         throw badRequest("unauthorized", "Invalid client token.", 401);
       }
 
-      const key = request.socket?.remoteAddress || "unknown";
+      const key = clientAddress(request);
       const limit = ipLimit(key);
       if (!limit.allowed) {
         const retryAfter = Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000));
         return json(response, 429, { error: { code: "rate_limited", message: "Please try again shortly." } }, { "Retry-After": String(retryAfter) });
       }
 
+      const access = config.accessMode === "store" ? await accessPolicy.authorize(bearer(request)) : null;
       const input = validateTranslationRequest(await readJson(request));
       if (access) {
         const quota = await accessPolicy.consume(access);
