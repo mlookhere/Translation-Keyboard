@@ -1,6 +1,7 @@
 package com.example.translatekeyboard.preferences
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.translatekeyboard.translation.TranslationMode
 
 data class AppPreferenceSnapshot(
@@ -11,8 +12,8 @@ data class AppPreferenceSnapshot(
     val recentTargetCodes: List<String>
 )
 
-class AppPreferences(context: Context) {
-    private val values = context.getSharedPreferences("keyboard_preferences", Context.MODE_PRIVATE)
+class AppPreferences internal constructor(private val values: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("keyboard_preferences", Context.MODE_PRIVATE))
 
     fun load() = AppPreferenceSnapshot(
         sourceCode = values.getString("sourceLanguage", "en") ?: "en",
