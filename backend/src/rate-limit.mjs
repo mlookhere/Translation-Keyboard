@@ -1,21 +1,28 @@
-export function createRateLimiter({ maxRequests, windowMs, now = Date.now }) {
+export function createRateLimiter({ maxRequests, windowMs, maxKeys = 10_000, now = Date.now }) {
+  if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) throw new Error("maxKeys must be a positive integer");
   const buckets = new Map();
-  let checks = 0;
+  let nextSweep = 0;
+
   return function check(key) {
     const timestamp = now();
-    checks += 1;
-    if (checks % 256 === 0) {
+    if (timestamp >= nextSweep) {
       for (const [bucketKey, bucket] of buckets) {
         if (timestamp >= bucket.resetAt) buckets.delete(bucketKey);
       }
+      nextSweep = timestamp + Math.min(windowMs, 1_000);
     }
-    const current = buckets.get(key);
+
+    let current = buckets.get(key);
     if (!current || timestamp >= current.resetAt) {
-      buckets.set(key, { count: 1, resetAt: timestamp + windowMs });
-      return { allowed: true, remaining: maxRequests - 1, resetAt: timestamp + windowMs };
+      if (!current && buckets.size >= maxKeys) {
+        return { allowed: false, remaining: 0, resetAt: nextSweep };
+      }
+      current = { count: 0, resetAt: timestamp + windowMs };
+      buckets.set(key, current);
     }
+
+    if (current.count >= maxRequests) return { allowed: false, remaining: 0, resetAt: current.resetAt };
     current.count += 1;
-    if (current.count > maxRequests) return { allowed: false, remaining: 0, resetAt: current.resetAt };
     return { allowed: true, remaining: maxRequests - current.count, resetAt: current.resetAt };
   };
 }
