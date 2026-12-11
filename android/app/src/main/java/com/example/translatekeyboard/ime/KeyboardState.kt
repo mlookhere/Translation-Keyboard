@@ -51,6 +51,7 @@ class KeyboardState internal constructor(
 
     private val hangul = HangulComposer()
     private var pending: ScheduledFuture<*>? = null
+    private var requestGeneration = 0L
     private var translatedSourceText = ""
     private var previousSource = ""
     private var previousTranslation = ""
@@ -234,6 +235,7 @@ class KeyboardState internal constructor(
     }
 
     private fun cancelTranslation() {
+        requestGeneration++
         pending?.cancel(true)
         pending = null
         translationClient.cancel()
@@ -274,13 +276,14 @@ class KeyboardState internal constructor(
             liveMode = mode == TranslationMode.LIVE,
             context = if (contextPair == pair && previousSource.isNotBlank()) TranslationContext(previousSource, previousTranslation) else null
         )
+        val generation = requestGeneration
         isTranslating = true
         pending = scheduler.schedule(Runnable {
             val outcome = runCatching { translationClient.translate(request) }
             val result = outcome.getOrNull()
             val failure = (outcome.exceptionOrNull() as? TranslationServiceException)?.failure
             main.execute {
-                if (translationEnabled && sourceText == request.sourceText && sourceLanguage.code == request.sourceLanguage && targetLanguage.code == request.targetLanguage && tone == request.tone && (mode == TranslationMode.LIVE) == request.liveMode) {
+                if (generation == requestGeneration && translationEnabled && sourceText == request.sourceText && sourceLanguage.code == request.sourceLanguage && targetLanguage.code == request.targetLanguage && tone == request.tone && (mode == TranslationMode.LIVE) == request.liveMode) {
                     isTranslating = false
                     translation = result?.translation.orEmpty()
                     translatedSourceText = if (result == null) "" else request.sourceText
