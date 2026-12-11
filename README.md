@@ -161,7 +161,7 @@ Before device testing:
 1. replace placeholder bundle IDs;
 2. configure signing;
 3. change `APP_GROUP_IDENTIFIER` once in `ios/project.yml`, register that group in the Apple Developer portal, and enable it for all three targets;
-4. change `TRANSLATION_BASE_URL` in `ios/project.yml` to a reachable HTTPS endpoint for physical devices.
+4. set `TRANSLATION_BASE_URL` under `settings.configs.Debug` in `ios/project.yml` to a reachable HTTPS endpoint for physical Debug builds. The simulator defaults to `http://127.0.0.1:8787`. Configure the separate base release URL before distribution; changing the base alone does not override Debug.
 
 The keyboard uses Full Access for cloud translation and App Group handoff. Local keyboard input remains available without cloud translation.
 
@@ -191,14 +191,71 @@ http://10.0.2.2:8787
 Override with:
 
 ```text
--PtranslationBaseUrl=https://your-dev-api.example.com
+-PtranslationDebugBaseUrl=https://your-dev-api.example.com
 ```
+
+The release URL uses the separate `translationBaseUrl` property. Do not change release settings for local testing.
 
 Optional development token:
 
 ```text
 -PtranslationClientToken=your_token
 ```
+
+## Download and test native CI builds
+
+Open [Actions](https://github.com/mlookhere/Translation-Keyboard/actions), select a successful Baseline CI run, preferably on `dev`, and download its artifacts. The artifact names contain the tested checkout SHA (the merge checkout for pull-request runs). Artifacts expire after seven days.
+
+- `android-debug-<sha>`: debug APK, installable on compatible Android devices/emulators.
+- `ios-simulator-<sha>`: ZIP containing an unsigned simulator application with both extensions; macOS/Xcode Simulator only.
+- `android-unit-test-results`: JUnit XML regression reports.
+
+### Windows: start a local translation backend
+
+Install Node 22.13+ and clone this repository. In PowerShell, from the repository root:
+
+```powershell
+Set-Location backend
+Copy-Item .env.example .env.local # First setup only; do not overwrite existing configuration
+notepad .env.local
+npm ci --ignore-scripts
+npm start
+```
+
+Set your own provider API key in `.env.local`, keep `ACCESS_MODE=development` and port 8787 for local testing, and select a provider model your key can access. Keep this file private; never embed provider credentials in a keyboard build. The default Android emulator endpoint reaches the host backend at `10.0.2.2:8787`.
+
+### Windows: install on Android
+
+Install Android SDK Platform-Tools (and Android Studio with the required SDK/JDK for rebuilding). Enable USB debugging on a test phone, authorize your computer, or start an Android Studio emulator. Extract the downloaded Android artifact, then run from its directory:
+
+```powershell
+adb devices
+adb install -r .\app-debug.apk
+```
+
+Open the companion app, enable Translate Keyboard in Android input-method settings, and select it in a text field. If Android rejects an update because the signing keys differ, uninstall the older test installation first (this deletes its local settings).
+
+The downloaded APK uses the emulator host address. It supports local typing on a phone, but cloud translation requires a reachable backend and a matching Debug build. For USB-connected physical-device testing against the Windows backend, build from the repository root in a separate PowerShell window:
+
+```powershell
+Set-Location android
+.\gradlew.bat :app:assembleDebug "-PtranslationDebugBaseUrl=http://127.0.0.1:8787"
+adb reverse tcp:8787 tcp:8787
+adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+```
+
+Alternatively, replace the Debug URL with a reachable HTTPS test endpoint. Do not expose the unauthenticated development backend publicly. A CI debug APK is not a signed production release.
+
+### macOS: install in iOS Simulator
+
+Extract the downloaded artifact and then the inner simulator ZIP, retaining the application bundle. Start a compatible simulator in Xcode, then run from the extracted application directory's parent:
+
+```bash
+xcrun simctl install booted TranslateKeyboard.app
+xcrun simctl launch booted com.example.translatekeyboard
+```
+
+Enable the keyboard in Settings > General > Keyboard > Keyboards and select it in a text field. Cloud translation requires Full Access and a reachable backend. Simulator App Group and host-extension behavior must be checked separately. For a physical iPhone, use a signed build with registered bundle IDs, App Group entitlements and provisioning (or TestFlight). An unsigned simulator ZIP cannot be sideloaded onto an iPhone, including from Windows.
 
 ## Privacy defaults
 
@@ -233,4 +290,4 @@ python3 tools/verify_release.py --env backend/.env.production
 
 ## Validation boundary
 
-This environment can run Node tests, Swift package tests, Swift syntax parsing, platform-neutral Kotlin smoke tests, and configuration/resource validation. It does not contain Xcode or an Android SDK, so final simulator/device builds, signing/provisioning, PROCESS_TEXT host behavior, Action-extension host compatibility, and store packaging still require normal iOS/Android development machines. External DNS is also unavailable in this runtime, so the live Gemini route could not be exercised here; the backend/provider contract remains covered by mocked tests.
+Baseline CI runs project integrity checks, backend tests and lifecycle matrix, Android Kotlin smoke and mandatory JVM regression tests, Android debug APK assembly, Swift package tests, and an unsigned iOS simulator build with both extensions. Passing these gates does not establish physical-device compatibility, live provider connectivity, signed distribution, PROCESS_TEXT/Action host compatibility, or real store lifecycle delivery. These require separate testing; the backend/provider contract is covered by deterministic tests.
