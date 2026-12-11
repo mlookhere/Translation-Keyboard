@@ -1,0 +1,14 @@
+[
+  {"id":"en-ko-casual","sourceLanguage":"en","targetLanguage":"ko","tone":"casual","sourceText":"I might be a little late, but I'll text you when I'm close."},
+  {"id":"en-ko-tone","sourceLanguage":"en","targetLanguage":"ko","tone":"formal","sourceText":"Thank you for your patience. I will send the updated document tomorrow morning."},
+  {"id":"ko-en-context","sourceLanguage":"ko","targetLanguage":"en","tone":"natural","sourceText":"아마 퇴근하고 갈 것 같아."},
+  {"id":"en-zh-natural","sourceLanguage":"en","targetLanguage":"zh-Hans","tone":"natural","sourceText":"Are you free for dinner tomorrow evening?"},
+  {"id":"zh-en-natural","sourceLanguage":"zh-Hans","targetLanguage":"en","tone":"natural","sourceText":"我可能会晚一点到，你们先开始吧。"},
+  {"id":"en-es-casual","sourceLanguage":"en","targetLanguage":"es","tone":"casual","sourceText":"No worries, I was just checking if you're still coming tonight 😂"},
+  {"id":"es-en-natural","sourceLanguage":"es","targetLanguage":"en","tone":"natural","sourceText":"No quise decirlo de esa manera, solo estaba bromeando contigo."},
+  {"id":"en-fr-formal","sourceLanguage":"en","targetLanguage":"fr","tone":"formal","sourceText":"Could you please confirm whether the meeting time still works for you?"},
+  {"id":"en-de-natural","sourceLanguage":"en","targetLanguage":"de","tone":"natural","sourceText":"I'll call you after work if that's okay."},
+  {"id":"en-pt-natural","sourceLanguage":"en","targetLanguage":"pt","tone":"natural","sourceText":"I'm on my way now. I should be there in about twenty minutes."},
+  {"id":"en-tr-natural","sourceLanguage":"en","targetLanguage":"tr","tone":"natural","sourceText":"I don't know yet, but I'll let you know as soon as I do."},
+  {"id":"en-vi-natural","sourceLanguage":"en","targetLanguage":"vi","tone":"natural","sourceText":"It was really nice meeting you. Let's talk again soon."}
+]

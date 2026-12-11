@@ -1,0 +1,20 @@
+{
+  "name": "translate-keyboard-backend",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env.local src/server.mjs",
+    "test": "node --test",
+    "benchmark": "node scripts/benchmark.mjs",
+    "phase-b:apple-test": "node scripts/apple-notification-probe.mjs",
+    "phase-b:matrix": "node --test test/phase-b-lifecycle-matrix.test.mjs",
+    "phase-b:state": "node scripts/entitlement-state.mjs"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@apple/app-store-server-library": "3.1.0"
+  }
+}
