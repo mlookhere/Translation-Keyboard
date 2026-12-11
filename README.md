@@ -119,6 +119,7 @@ Start/test:
 
 ```bash
 cd backend
+npm ci --ignore-scripts
 npm test
 npm start
 ```
