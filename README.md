@@ -1,0 +1,235 @@
+# Translate Keyboard — M6 Phase B Started (0.6.1)
+
+Native iOS and Android keyboards that let a user type in a familiar source language and produce a natural target-language message. Outgoing messages include an optional source-language **Meaning Check**; M4 adds user-invoked incoming-text translation and reply-language handoff.
+
+M1–M5 are implemented and harmonized. M6 Phase A is implemented, and Phase B has started with deterministic lifecycle validation, Apple sandbox TEST-notification tooling, Google Play Console test-notification support, staging configuration verification, and safe durable-state inspection. Real store sandbox/TestFlight/internal-track lifecycle delivery still requires configured Apple/Google test infrastructure.
+
+## Platform policy
+
+- **iOS:** iOS 18.0+; build with Xcode 26 / iOS 26 SDK or later.
+- **Android:** minSdk 28 (Android 9); compileSdk/targetSdk 37 (Android 17); AGP 9.3.0, Gradle 9.5.0, JDK 17.
+
+## Engineering principles
+
+- **YAGNI:** no accounts, ads, OCR, screen scraping, notification interception, third-party analytics SDK, or speculative M6 services. Voice translation, camera translation, and conversation/message history are permanent product exclusions.
+- **KISS:** native keyboard/extensions, small state objects, one translation contract, small Node backend.
+- **DRY:** one provider-neutral contract, one canonical Pinyin asset, shared translation transports, small shared preference handoffs.
+- **Modular:** composition, layout, translation state, networking, live host synchronization, incoming-text UI, store verification, access policy, provider adapters, and HTTP routing have separate responsibilities.
+- **SOLID:** platform UI depends on small service contracts; backend routing depends on an access-policy boundary; store identity normalization is shared instead of duplicated; abstractions exist only where a second implementation or M6 lifecycle substitution is known.
+
+## Supported source keyboards
+
+English, Spanish, Portuguese, French, German, Italian, Indonesian, Turkish, Vietnamese, Russian, Korean, and Simplified Chinese (Pinyin). Vietnamese long-press alternates include combined tone-mark forms rather than only base diacritics.
+
+The companion app exposes the same native/source-language setting used by incoming translation. With iOS Full Access enabled, the keyboard synchronizes that setting only when no source draft is active; without Full Access, a keyboard-local mirror keeps basic local typing preferences usable.
+
+The target list additionally includes Japanese, Arabic, Hindi, Bengali, Urdu, Persian, Thai, Filipino, Malay, Dutch, Polish, Ukrainian, Hebrew, Swahili, Romanian, Greek, Czech, Swedish, Norwegian, Danish, and Finnish.
+
+## Outgoing translation
+
+- Source/target selection stays inside the keyboard.
+- Four recent targets remain one tap away.
+- Natural / Casual / Formal tone.
+- Live mode commits only validated stable translated prefixes.
+- Review mode keeps translation manual.
+- Meaning Check shows the sender, in their source language, how the recipient is likely to understand the outgoing translation.
+- Provider/model credentials remain server-side.
+
+See `docs/M3_STABLE_INSERTION.md` for live-insertion invariants.
+
+## Incoming translation — M4
+
+Incoming text uses the same endpoint with:
+
+```json
+{
+  "sourceLanguage": "auto",
+  "includeMeaningCheck": false,
+  "liveMode": false
+}
+```
+
+The response includes `detectedSourceLanguage`, which can be mapped to a supported keyboard target for the next reply.
+
+### Android
+
+`IncomingTranslationActivity` is registered for:
+
+- `ACTION_PROCESS_TEXT` with `text/plain`;
+- `ACTION_SEND` with `text/plain` as a share fallback.
+
+The activity displays the translation, detected language/confidence, and any understandable warning. It can copy the translation, and when PROCESS_TEXT says the host selection is writable, it can return the translated text as the processed result. Copied chat translations are marked sensitive so compatible Android clipboard UIs can hide the preview.
+
+**Reply in <language>** stores a one-shot target suggestion synchronously. The IME consumes it only when no outgoing source draft is active, checking both editor start and keyboard-window visibility so host lifecycle differences do not lose the handoff.
+
+### iOS
+
+`IncomingTranslateAction` is a text-only Action extension. It accepts host-provided attributed text or text `NSItemProvider` content, translates it, and lets the user return the translation to compatible hosts, copy it, or choose the detected language for the next reply.
+
+The containing app, keyboard, and Action extension share the App Group configured by `APP_GROUP_IDENTIFIER` in `ios/project.yml` (development default: `group.com.example.translatekeyboard`).
+
+Only the current native/source language and one pending reply-target suggestion use that App Group. Drafts, translations, tone, mode, recent targets, and conversation context are not shared there. The shared preference helper never falls back to per-extension defaults; if the App Group is unavailable, incoming translation fails closed instead of silently using the wrong language or losing a reply suggestion.
+
+The Action extension can only translate text a host app supplies to the extension flow; it does not inspect arbitrary screen content.
+
+See `docs/M4_INCOMING.md`.
+
+## Chinese input
+
+`shared/pinyin_lexicon.tsv` is generated from Rime's Apache-2.0 `rime-pinyin-simp` dictionary pinned to commit `0c6861ef7420ee780270ca6d993d18d4101049d0`, plus a small first-party chat supplement.
+
+The runtime asset contains 39,009 normalized Pinyin keys built from 65,125 weighted upstream entries, capped to eight unique candidates per key. It lazy-loads on first Chinese use.
+
+Rebuild and sync:
+
+```bash
+python3 tools/build_pinyin_lexicon.py /path/to/pinyin_simp.dict.yaml shared/pinyin_lexicon.tsv \
+  --supplement shared/pinyin_chat_supplement.tsv
+./tools/sync_pinyin_assets.sh
+```
+
+Licensing/source details are in `third_party/rime-pinyin-simp/` and `docs/CHINESE_LEXICON.md`.
+
+## Backend
+
+`backend/` is a small Node 22.13+ service exposing:
+
+```text
+POST /v1/translate
+POST /v1/entitlement/verify
+POST /v1/store/apple/notifications
+POST /v1/store/google/notifications
+```
+
+Development default:
+
+```text
+TRANSLATION_PROVIDER=gemini
+GEMINI_MODEL=gemini-3.7-flash
+```
+
+Optional adapter:
+
+```text
+TRANSLATION_PROVIDER=openai
+OPENAI_MODEL=<explicit model>
+```
+
+Start/test:
+
+```bash
+cd backend
+npm test
+npm start
+```
+
+Benchmark after startup:
+
+```bash
+npm run benchmark
+```
+
+Phase B lifecycle validation:
+
+```bash
+python3 tools/verify_phase_b.py --env backend/.env.phase-b
+cd backend
+npm run phase-b:matrix
+npm run phase-b:apple-test
+npm run phase-b:apple-test -- <testNotificationToken>
+npm run phase-b:state
+```
+
+The Apple command requests/checks the official sandbox V2 `TEST` notification. Google Play Console's authenticated **Send test notification** payload is accepted as a verified no-op before real internal-track subscription lifecycle testing. Full setup and exit criteria are in `docs/M6_PHASE_B.md`.
+
+Development mode bounds message/context sizes, rate-limits by IP, and can optionally accept `X-Client-Token`. Store mode verifies Apple/Google subscription proof, persists only pseudonymous entitlement state in the configured SQLite lifecycle store, derives keyed store subjects, issues anonymous signed cloud-access tokens, authorizes translation against current durable entitlement state through the access-policy boundary, applies traffic and paid quota limits, and requires an explicit stable provider model. Invalid or already traffic-limited requests do not consume paid quota. Provider failures are sanitized and source/translation/provider payload text is never logged. The optional OpenAI Responses adapter sends `store: false`.
+
+## iOS development
+
+The project uses XcodeGen:
+
+```bash
+cd ios
+brew install xcodegen
+xcodegen generate
+open TranslateKeyboard.xcodeproj
+```
+
+Before device testing:
+
+1. replace placeholder bundle IDs;
+2. configure signing;
+3. change `APP_GROUP_IDENTIFIER` once in `ios/project.yml`, register that group in the Apple Developer portal, and enable it for all three targets;
+4. change `TRANSLATION_BASE_URL` in `ios/project.yml` to a reachable HTTPS endpoint for physical devices.
+
+The keyboard uses Full Access for cloud translation and App Group handoff. Local keyboard input remains available without cloud translation.
+
+Core tests:
+
+```bash
+cd ios/CorePackage
+swift test
+```
+
+Cross-platform release invariants:
+
+```bash
+./tools/verify_project.py
+```
+
+## Android development
+
+Open `android/` in current Android Studio. The project now includes a verified Gradle Wrapper bootstrap JAR plus wrapper launchers. The wrapper downloads Gradle 9.5.0 and verifies the published distribution SHA-256 before use. The bundled bootstrap JAR is the known Gradle 7.5/7.5.1 wrapper binary supplied during development; it can launch the pinned 9.5.0 distribution. On a networked development machine, run `./gradlew wrapper --gradle-version 9.5.0` twice if you want Gradle to refresh the wrapper JAR/scripts themselves to the 9.5.0 generation.
+
+Emulator development defaults to:
+
+```text
+http://10.0.2.2:8787
+```
+
+Override with:
+
+```text
+-PtranslationBaseUrl=https://your-dev-api.example.com
+```
+
+Optional development token:
+
+```text
+-PtranslationClientToken=your_token
+```
+
+## Privacy defaults
+
+- Message contents are not persisted by the codebase.
+- Raw source/translation text is excluded from application logs and analytics; translation text is still sent to the configured provider for processing.
+- Provider secrets stay server-side.
+- Android bypasses cloud translation state in password fields and fields marked `IME_FLAG_NO_PERSONALIZED_LEARNING`.
+- No personalized typing-history learning is implemented.
+- Outgoing context is limited to one previous finished source/translation pair in memory.
+- Incoming translation is explicit user action only; no accessibility reading, notification interception, background clipboard monitoring, OCR, or screen scraping.
+- iOS privacy manifests declare `CA92.1` for keyboard-private defaults and `1C8F.1` for App Group defaults used by the containing app, keyboard, and Action handoff.
+
+## M5 store product and M6 lifecycle foundation
+
+The containing apps own StoreKit 2 / Play Billing purchase flows; the keyboard/extensions only consume cached cloud access. Store subscription state and cloud-token readiness are presented separately so a temporary backend outage does not misrepresent activation status. Local typing remains free. Production configuration, privacy/store drafts, release signing, release matrix, and the M6 lifecycle boundary are documented in `docs/M5_STORE_PRODUCT.md`, `docs/RELEASE_CONFIGURATION.md`, `docs/PRIVACY_AND_STORE_DISCLOSURES.md`, `docs/STORE_SUBMISSION.md`, `docs/RELEASE_MATRIX.md`, and `docs/M6_PLAN.md`.
+
+M6 Phase A is implemented: store-mode purchase verification seeds a durable pseudonymous entitlement record, Apple V2/Google RTDN lifecycle endpoints update that record, and every paid translation rechecks current lifecycle state before quota/provider use. Phase B has started with a deterministic store lifecycle matrix, Apple sandbox TEST-notification request/status tooling, authenticated Google Play Console test-notification acceptance, a staging verifier, and a read-only pseudonymous entitlement-state inspector. See `docs/M6_PHASE_B.md`. SQLite remains intentionally the single-instance first implementation; the shared-store decision waits for deployment evidence.
+
+The normal verifier validates the development tree. `tools/verify_release.py` is intentionally stricter and will block store submission until real identifiers/endpoints/policy URLs, production store verification credentials, Android signing, a backend lockfile, and final iOS/Android app icons are present. Those branding and secret-bearing release inputs are not faked in the source baseline.
+
+Run normal cohesion checks with:
+
+```bash
+python3 tools/verify_project.py
+```
+
+Immediately before submission, after replacing placeholders and creating a production backend env file, run:
+
+```bash
+python3 tools/verify_release.py --env backend/.env.production
+```
+
+## Validation boundary
+
+This environment can run Node tests, Swift package tests, Swift syntax parsing, platform-neutral Kotlin smoke tests, and configuration/resource validation. It does not contain Xcode or an Android SDK, so final simulator/device builds, signing/provisioning, PROCESS_TEXT host behavior, Action-extension host compatibility, and store packaging still require normal iOS/Android development machines. External DNS is also unavailable in this runtime, so the live Gemini route could not be exercised here; the backend/provider contract remains covered by mocked tests.
