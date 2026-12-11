@@ -38,6 +38,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle.kts
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle.properties
       - uses: android-actions/setup-android@v4.0.3
         with:
           cmdline-tools-version: 15859902
