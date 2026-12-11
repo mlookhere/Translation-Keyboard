@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env.local src/server.mjs",
+    "phase-b:start": "node src/server.mjs --phase-b",
     "test": "node --test",
     "benchmark": "node scripts/benchmark.mjs",
     "phase-b:apple-test": "node scripts/apple-notification-probe.mjs",

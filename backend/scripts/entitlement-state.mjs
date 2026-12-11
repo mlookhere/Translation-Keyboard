@@ -1,10 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { readConfig } from "../src/config.mjs";
+import { readPhaseBConfig } from "./phase-b-config.mjs";
 
-const config = readConfig();
-if (!config.entitlementDbPath || config.entitlementDbPath === ":memory:") {
-  throw new Error("ENTITLEMENT_DB_PATH must point to the Phase B durable database");
-}
+const config = readPhaseBConfig();
 
 const db = new DatabaseSync(config.entitlementDbPath, { readOnly: true });
 try {

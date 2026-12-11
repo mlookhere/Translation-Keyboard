@@ -1,10 +1,7 @@
-import { readConfig } from "../src/config.mjs";
+import { readPhaseBConfig } from "./phase-b-config.mjs";
 import { createAppleServerApiClient } from "../src/apple-store.mjs";
 
-const config = readConfig();
-if (config.apple.environment !== "Sandbox") {
-  throw new Error("Phase B Apple notification testing requires APPLE_ENVIRONMENT=Sandbox");
-}
+const config = readPhaseBConfig();
 
 const client = await createAppleServerApiClient(config.apple);
 const token = process.argv[2] || "";

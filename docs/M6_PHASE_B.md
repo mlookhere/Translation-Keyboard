@@ -12,7 +12,16 @@ Validate the staging environment before store testing:
 python3 tools/verify_phase_b.py --env backend/.env.phase-b
 ```
 
-The verifier checks the Apple sandbox/API-test credentials, Apple root certificates, Play service account, authenticated Pub/Sub push identity, persistent lifecycle database, and the exact Google notification audience.
+The verifier checks the Apple sandbox/API-test credentials, Apple root certificates, Play service account, authenticated Pub/Sub push identity, persistent lifecycle database configuration, and the exact Google notification audience. It does not prove actual connectivity or storage durability.
+
+Create `backend/.env.phase-b` privately from `backend/.env.example`, replace all placeholders, use a dedicated staging database path on the persistent volume, and keep credentials outside version control. Review provider data-use terms before acknowledging them. Run from the backend directory:
+
+```bash
+npm ci --ignore-scripts
+npm run phase-b:start
+```
+
+The staging startup, Apple probe and state inspector all read `.env.phase-b` directly, without falling back to `.env.local` or inherited application configuration. Use this same file on the staging host for all three commands. Relative database and credential paths resolve from the backend working directory. Do not use ordinary `npm start` for this staging run. The loader requires explicit store mode, Sandbox and a persistent database path; the full Python preflight above remains required.
 
 ## 2. Local lifecycle matrix
 
