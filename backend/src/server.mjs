@@ -1,6 +1,7 @@
 import http from "node:http";
 import { createApp } from "./app.mjs";
 import { readConfig } from "./config.mjs";
+import { readPhaseBConfig } from "../scripts/phase-b-config.mjs";
 import { createAccessPolicy } from "./access-policy.mjs";
 import { createEntitlementLifecycleService } from "./entitlement-lifecycle.mjs";
 import { createEntitlementService } from "./entitlement.mjs";
@@ -8,7 +9,7 @@ import { createSqliteEntitlementStore } from "./entitlement-store.mjs";
 import { createGeminiProvider } from "./providers/gemini.mjs";
 import { createOpenAIProvider } from "./providers/openai.mjs";
 
-const config = readConfig();
+const config = process.argv.includes("--phase-b") ? readPhaseBConfig() : readConfig();
 const provider = config.provider === "openai" ? createOpenAIProvider(config.openai) : createGeminiProvider(config.gemini);
 const entitlementStore = config.accessMode === "store" ? createSqliteEntitlementStore(config.entitlementDbPath) : null;
 const accessPolicy = createAccessPolicy(config, { entitlementStore });
