@@ -5,16 +5,31 @@ import android.os.Looper
 import com.example.translatekeyboard.core.*
 import com.example.translatekeyboard.translation.*
 import com.example.translatekeyboard.preferences.AppPreferences
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-class KeyboardState(
+class KeyboardState internal constructor(
     private val translationClient: TranslationClient,
     private val pinyinProvider: PinyinCandidateProvider,
     private val preferences: AppPreferences,
+    private val scheduler: ScheduledExecutorService,
+    private val main: Executor,
     private val onChanged: () -> Unit
 ) {
+    constructor(
+        translationClient: TranslationClient,
+        pinyinProvider: PinyinCandidateProvider,
+        preferences: AppPreferences,
+        onChanged: () -> Unit
+    ) : this(translationClient, pinyinProvider, preferences,
+        Executors.newSingleThreadScheduledExecutor(),
+        Handler(Looper.getMainLooper()).let { handler -> Executor { handler.post(it) } },
+        onChanged
+    )
+
     private val saved = preferences.load()
     var sourceLanguage = Languages.input.firstOrNull { it.code == saved.sourceCode } ?: Languages.inputByCode("en"); private set
     var targetLanguage = Languages.targets.firstOrNull { it.code == saved.targetCode } ?: Languages.targetByCode("ko"); private set
@@ -35,9 +50,8 @@ class KeyboardState(
     var recentTargets: List<Language>; private set
 
     private val hangul = HangulComposer()
-    private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private val main = Handler(Looper.getMainLooper())
     private var pending: ScheduledFuture<*>? = null
+    private var requestGeneration = 0L
     private var translatedSourceText = ""
     private var previousSource = ""
     private var previousTranslation = ""
@@ -221,6 +235,7 @@ class KeyboardState(
     }
 
     private fun cancelTranslation() {
+        requestGeneration++
         pending?.cancel(true)
         pending = null
         translationClient.cancel()
@@ -261,13 +276,14 @@ class KeyboardState(
             liveMode = mode == TranslationMode.LIVE,
             context = if (contextPair == pair && previousSource.isNotBlank()) TranslationContext(previousSource, previousTranslation) else null
         )
+        val generation = requestGeneration
         isTranslating = true
-        pending = scheduler.schedule({
+        pending = scheduler.schedule(Runnable {
             val outcome = runCatching { translationClient.translate(request) }
             val result = outcome.getOrNull()
             val failure = (outcome.exceptionOrNull() as? TranslationServiceException)?.failure
-            main.post {
-                if (translationEnabled && sourceText == request.sourceText && sourceLanguage.code == request.sourceLanguage && targetLanguage.code == request.targetLanguage && tone == request.tone && (mode == TranslationMode.LIVE) == request.liveMode) {
+            main.execute {
+                if (generation == requestGeneration && translationEnabled && sourceText == request.sourceText && sourceLanguage.code == request.sourceLanguage && targetLanguage.code == request.targetLanguage && tone == request.tone && (mode == TranslationMode.LIVE) == request.liveMode) {
                     isTranslating = false
                     translation = result?.translation.orEmpty()
                     translatedSourceText = if (result == null) "" else request.sourceText

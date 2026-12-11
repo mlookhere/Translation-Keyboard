@@ -58,6 +58,29 @@ jobs:
           java -jar "$RUNNER_TEMP/core-smoke.jar" shared/pinyin_lexicon.tsv
       - working-directory: android
         run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Require executed Android unit tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = Path("android/app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")
+          cases = [case for report in reports for case in ET.parse(report).getroot().iter("testcase")]
+          executed = [case for case in cases if case.find("skipped") is None]
+          if not executed:
+              raise SystemExit("No Android unit tests executed")
+          if any(case.find("failure") is not None or case.find("error") is not None for case in executed):
+              raise SystemExit("Android unit tests failed")
+          print(f"Android unit tests passed: {len(executed)}")
+          PY
+      - name: Publish Android unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-test-results
+          path: android/app/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 7
       - run: test -s android/app/build/outputs/apk/debug/app-debug.apk
   ios:
     runs-on: macos-26
