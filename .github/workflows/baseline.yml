@@ -38,6 +38,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - run: sdkmanager "platforms;android-37"
       - run: |
           kotlinc android/app/src/main/java/com/example/translatekeyboard/core/*.kt android/core-smoke/Main.kt -include-runtime -d "$RUNNER_TEMP/core-smoke.jar"
