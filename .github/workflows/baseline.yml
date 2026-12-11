@@ -45,8 +45,8 @@ jobs:
       - name: Install required Android 37 platform
         run: |
           sdkmanager --list
-          sdkmanager "platforms;android-37"
-          test -s "$ANDROID_HOME/platforms/android-37/android.jar"
+          sdkmanager "platforms;android-37.0"
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
       - run: |
           kotlinc android/app/src/main/java/com/example/translatekeyboard/core/*.kt android/core-smoke/Main.kt -include-runtime -d "$RUNNER_TEMP/core-smoke.jar"
           java -jar "$RUNNER_TEMP/core-smoke.jar" shared/pinyin_lexicon.tsv
