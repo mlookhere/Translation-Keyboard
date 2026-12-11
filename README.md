@@ -124,11 +124,23 @@ npm test
 npm start
 ```
 
-Benchmark after startup:
+### Translation benchmark and quality review
 
-```bash
+After starting the local development backend, open a separate PowerShell terminal in the repository root:
+
+```powershell
+Set-Location backend
+$env:TRANSLATION_BASE_URL = 'http://127.0.0.1:8787'
+$env:BENCHMARK_TIMEOUT_MS = '30000'
 npm run benchmark
+$LASTEXITCODE
 ```
+
+The benchmark sends the 12 synthetic fixtures in `backend/benchmarks/cases.json` sequentially. A run may incur provider charges. Use your configured test provider, not real conversation text. If the local backend uses a client token, supply the matching private `APP_CLIENT_TOKEN` environment variable in the benchmark terminal. For store-mode staging, set `TRANSLATION_BASE_URL` to the verified HTTPS staging origin and privately supply `BENCHMARK_ACCESS_TOKEN` with a valid staging entitlement bearer token. Never commit either token, put it in command history, or share it with benchmark output. Clear the token variables when finished. The benchmark reads its terminal environment, not the server's private env file. Remote cleartext HTTP and redirects are rejected.
+
+Exit code 0 means every request returned nonempty translation and Meaning Check fields; exit code 1 means a request or configuration failed. The per-request deadline covers the response body. The p50 and p95 values use nearest-rank percentiles of successful requests only; report failures alongside latency. With only 12 cases, p95 is effectively the slowest successful request, not a reliable production-tail estimate. Warning presence is recorded as a boolean; tokens, source text, translated text, provider errors and warnings are not printed. The benchmark does not measure linguistic quality.
+
+For human quality acceptance, use the same synthetic phrases in Review mode, including the English-to-Korean casual/formal, Korean-to-English, English-to-Simplified-Chinese and Chinese-to-English fixtures. Have a bilingual reviewer compare source, translation and Meaning Check for meaning preservation (especially negatives, time, uncertainty and implied subjects), natural phrasing, requested politeness/register, and absence of invented details. Exercise Chinese Pinyin candidate selection and Korean Hangul composition/backspace separately from cloud translation. Record case ID, provider/model, device/OS, source revision, pass/fail and a short non-sensitive reason. A material meaning error blocks quality acceptance; a passing transport benchmark alone does not clear this gate. Record repeated runs under comparable network conditions for latency; set a product latency target before release. Do not publish actual user messages or credentials in issue reports.
 
 Phase B lifecycle validation:
 
