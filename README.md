@@ -136,12 +136,14 @@ Phase B lifecycle validation:
 python3 tools/verify_phase_b.py --env backend/.env.phase-b
 cd backend
 npm run phase-b:matrix
+npm run phase-b:start
+# In a separate backend terminal with the same .env.phase-b:
 npm run phase-b:apple-test
 npm run phase-b:apple-test -- <testNotificationToken>
 npm run phase-b:state
 ```
 
-The Apple command requests/checks the official sandbox V2 `TEST` notification. Google Play Console's authenticated **Send test notification** payload is accepted as a verified no-op before real internal-track subscription lifecycle testing. Full setup and exit criteria are in `docs/M6_PHASE_B.md`.
+The staging start, Apple probe and state inspector read `backend/.env.phase-b` directly when run from `backend/`, ignoring inherited application configuration. Validate the private file first, configure a dedicated staging database on persistent storage, and never use the ordinary development start command for store testing. The Apple command requests/checks the official sandbox V2 `TEST` notification. Google Play Console's authenticated **Send test notification** payload is accepted as a verified no-op before real internal-track subscription lifecycle testing. Full setup and exit criteria are in `docs/M6_PHASE_B.md`.
 
 Development mode bounds message/context sizes, rate-limits by IP, and can optionally accept `X-Client-Token`. Store mode verifies Apple/Google subscription proof, persists only pseudonymous entitlement state in the configured SQLite lifecycle store, derives keyed store subjects, issues anonymous signed cloud-access tokens, authorizes translation against current durable entitlement state through the access-policy boundary, applies traffic and paid quota limits, and requires an explicit stable provider model. Invalid or already traffic-limited requests do not consume paid quota. Provider failures are sanitized and source/translation/provider payload text is never logged. The optional OpenAI Responses adapter sends `store: false`.
 
