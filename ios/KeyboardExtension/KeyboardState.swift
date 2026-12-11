@@ -43,11 +43,12 @@ final class KeyboardState {
         self.cachedPinyinProvider = pinyinProvider
 
         let saved = preferences.load()
-        sourceLanguage = Languages.inputByCode(saved.sourceCode) ?? Languages.inputByCode("en")!
-        targetLanguage = Languages.byCode(saved.targetCode) ?? Languages.byCode("ko")!
-        if targetLanguage.code == sourceLanguage.code {
-            targetLanguage = Languages.targets.first { $0.code != sourceLanguage.code }!
-        }
+        let source = Languages.inputByCode(saved.sourceCode) ?? Languages.inputByCode("en")!
+        let target = Languages.byCode(saved.targetCode) ?? Languages.byCode("ko")!
+        sourceLanguage = source
+        targetLanguage = target.code == source.code
+            ? Languages.targets.first { $0.code != source.code }!
+            : target
         tone = saved.tone
         mode = saved.mode
 
