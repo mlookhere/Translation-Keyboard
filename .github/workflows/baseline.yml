@@ -82,6 +82,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
   ios:
     runs-on: macos-26
     steps:
@@ -99,3 +106,17 @@ jobs:
           app="$RUNNER_TEMP/keyboard-build/Build/Products/Debug-iphonesimulator/TranslateKeyboard.app"
           test -d "$app/PlugIns/TranslateKeyboardExtension.appex"
           test -d "$app/PlugIns/IncomingTranslateAction.appex"
+      - name: Archive iOS simulator application
+        run: |
+          app="$RUNNER_TEMP/keyboard-build/Build/Products/Debug-iphonesimulator/TranslateKeyboard.app"
+          archive="$RUNNER_TEMP/TranslateKeyboard-simulator.zip"
+          ditto -c -k --keepParent "$app" "$archive"
+          test -s "$archive"
+          unzip -t "$archive"
+      - name: Publish iOS simulator application
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-${{ github.sha }}
+          path: ${{ runner.temp }}/TranslateKeyboard-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
