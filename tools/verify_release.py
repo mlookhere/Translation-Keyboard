@@ -38,10 +38,62 @@ def yaml_setting(project: str, key: str) -> str:
     return match.group(1).strip('"\'') if match else ""
 
 
-def ios_app_bundle(project: str) -> str:
-    target = project.split("targets:", 1)[-1].split("TranslateKeyboardExtension:", 1)[0]
-    match = re.search(r"PRODUCT_BUNDLE_IDENTIFIER:\s*([^\s]+)", target)
-    return match.group(1) if match else ""
+def ios_bundle_identifier(project: str, target: str) -> str:
+    targets = project.split("\ntargets:", 1)[-1]
+    match = re.search(rf"^  {re.escape(target)}:\s*\n(.*?)(?=^  \S|\Z)", targets, re.MULTILINE | re.DOTALL)
+    if not match:
+        return ""
+    setting = re.search(r"^        PRODUCT_BUNDLE_IDENTIFIER:\s*([^\n]+)", match.group(1), re.MULTILINE)
+    return setting.group(1).strip().strip('"').strip("'") if setting else ""
+
+
+def require_ios_identity(project: str) -> str:
+    bundle = ios_bundle_identifier(project, "TranslateKeyboard")
+    identifier = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+    if not re.fullmatch(identifier, bundle) or bundle.startswith("com.example"):
+        fail("Configure a non-placeholder iOS app bundle identifier")
+    group = yaml_setting(project, "APP_GROUP_IDENTIFIER")
+    if not group.startswith("group.") or not re.fullmatch(identifier, group) or group.startswith("group.com.example"):
+        fail("Configure a non-placeholder iOS App Group identifier")
+    team = yaml_setting(project, "DEVELOPMENT_TEAM")
+    if not re.fullmatch(r"[A-Z0-9]{10}", team):
+        fail("Configure the 10-character iOS DEVELOPMENT_TEAM")
+    extensions = [
+        ios_bundle_identifier(project, name)
+        for name in ("TranslateKeyboardExtension", "IncomingTranslateAction")
+    ]
+    if len(set(extensions)) != 2 or any(
+        not re.fullmatch(identifier, value) or not value.startswith(bundle + ".")
+        for value in extensions
+    ):
+        fail("Configure distinct iOS extension bundle identifiers under the app bundle")
+    return bundle
+
+
+def require_provider(env: dict[str, str]) -> None:
+    provider = env.get("TRANSLATION_PROVIDER", "gemini").lower()
+    if provider not in {"gemini", "openai"}:
+        fail("TRANSLATION_PROVIDER must be gemini or openai")
+    model = env.get(provider.upper() + "_MODEL", "")
+    if not model or "latest" in model.lower():
+        fail("Production provider model must be explicit and stable")
+    key = env.get(provider.upper() + "_API_KEY", "")
+    if not key or key == "replace_me":
+        fail(f"Missing real {provider.upper()}_API_KEY")
+
+
+# Apple PKI: https://www.apple.com/certificateauthority/
+# SHA-256: https://support.apple.com/en-mo/121672
+APPLE_ROOT_FINGERPRINTS = {
+    "63343ABFB89A6A03EBB57E9B3F5FA7BE7C4F5C756F3017B3A8C488C3653E9179",
+}
+
+
+def require_apple_root(cert: Path) -> None:
+    if not cert.is_file():
+        fail(f"Missing Apple root certificate: {cert}")
+    if hashlib.sha256(cert.read_bytes()).hexdigest().upper() not in APPLE_ROOT_FINGERPRINTS:
+        fail("Apple root certificate fingerprint does not match a supported official certificate")
 
 
 def require_ios_icon() -> None:
@@ -73,16 +125,13 @@ def main() -> None:
     project = (ROOT / "ios/project.yml").read_text()
     android = (ROOT / "android/app/build.gradle.kts").read_text()
 
-    ios_bundle = ios_app_bundle(project)
-    app_group = yaml_setting(project, "APP_GROUP_IDENTIFIER")
+    ios_bundle = require_ios_identity(project)
     ios_endpoint = yaml_setting(project, "TRANSLATION_BASE_URL")
     ios_monthly = yaml_setting(project, "MONTHLY_SUBSCRIPTION_PRODUCT_ID")
     ios_annual = yaml_setting(project, "ANNUAL_SUBSCRIPTION_PRODUCT_ID")
     ios_privacy = yaml_setting(project, "PRIVACY_POLICY_URL")
     ios_terms = yaml_setting(project, "TERMS_OF_USE_URL")
 
-    if ios_bundle.startswith("com.example") or app_group.startswith("group.com.example"):
-        fail("Replace placeholder iOS bundle/App Group identifiers before release")
     if not ios_monthly or not ios_annual or any(value.startswith("com.example") for value in [ios_monthly, ios_annual]):
         fail("Replace placeholder iOS subscription product IDs before release")
     require_https(ios_endpoint, "iOS TRANSLATION_BASE_URL")
@@ -127,14 +176,7 @@ def main() -> None:
     if env.get("PRODUCTION_DATA_USE_ACK", "").lower() != "true":
         fail("PRODUCTION_DATA_USE_ACK must be true after provider privacy review")
 
-    provider = env.get("TRANSLATION_PROVIDER", "gemini").lower()
-    model = env.get("GEMINI_MODEL", "") if provider == "gemini" else env.get("OPENAI_MODEL", "")
-    if not model or "latest" in model.lower():
-        fail("Production provider model must be explicit and stable")
-    if provider == "gemini" and (not env.get("GEMINI_API_KEY") or env.get("GEMINI_API_KEY") == "replace_me"):
-        fail("Missing real GEMINI_API_KEY")
-    if provider == "openai" and (not env.get("OPENAI_API_KEY") or env.get("OPENAI_API_KEY") == "replace_me"):
-        fail("Missing real OPENAI_API_KEY")
+    require_provider(env)
 
     apple_bundle = env.get("APPLE_BUNDLE_ID", "")
     apple_products = {value for value in env.get("APPLE_PRODUCT_IDS", "").split(",") if value}
@@ -151,13 +193,7 @@ def main() -> None:
         fail("Configure APPLE_ROOT_CA_PATHS")
     for value in root_paths:
         cert = (ROOT / "backend" / value).resolve() if not Path(value).is_absolute() else Path(value)
-        if not cert.is_file():
-            fail(f"Missing Apple root certificate: {value}")
-        if cert.name == "AppleRootCA-G3.cer":
-            digest = hashlib.sha256(cert.read_bytes()).hexdigest().upper()
-            expected = "63343ABFB89A6A03EBB57E9B3F5FA7BE7C4F5C756F3017B3A8C488C3653E9179"
-            if digest != expected:
-                fail("AppleRootCA-G3.cer fingerprint does not match Apple's published certificate")
+        require_apple_root(cert)
 
     google_package = env.get("GOOGLE_PLAY_PACKAGE_NAME", "")
     google_products = {value for value in env.get("GOOGLE_PLAY_PRODUCT_IDS", "").split(",") if value}
