@@ -34,6 +34,7 @@ export function readConfig(env = process.env) {
     accessTokenSecret: env.ACCESS_TOKEN_SECRET || "",
     entitlementSubjectSecret,
     port: number(env.PORT, 8787),
+    trustedProxyAddresses: list(env.TRUSTED_PROXY_ADDRESSES),
     rateLimitRequests: number(env.RATE_LIMIT_REQUESTS, 30),
     rateLimitWindowMs: number(env.RATE_LIMIT_WINDOW_MS, 60_000),
     entitlementVerifyRequests: number(env.ENTITLEMENT_VERIFY_REQUESTS, 10),

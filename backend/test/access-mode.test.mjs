@@ -84,3 +84,63 @@ test("invalid requests do not consume paid translation quota", async () => {
     assert.equal(valid.status, 200);
   });
 });
+
+test("trusted proxy separates clients and throttles before entitlement lookup", async () => {
+  let lookups = 0;
+  let translations = 0;
+  let verifications = 0;
+  const config = {
+    ...baseConfig, accessMode: "store", trustedProxyAddresses: ["127.0.0.1"],
+    rateLimitRequests: 1, entitlementVerifyRequests: 1
+  };
+  const accessPolicy = createAccessPolicy(config, {
+    entitlementStore: { get: async () => {
+      lookups++;
+      return { platform: "apple", productId: "pro", state: "active", entitledUntil: new Date(Date.now() + 60_000).toISOString() };
+    } }
+  });
+  const server = http.createServer(createApp({
+    config, accessPolicy,
+    provider: { name: "test", translate: async () => { translations++; return result; } },
+    entitlementService: { verify: async () => { verifications++; return { accessToken: "x" }; } }
+  }));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = (path, ip, body, token = "") => fetch(base + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Real-IP": ip, Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  });
+  const token = subject => issueAccessToken({
+    subject, platform: "apple", productId: "pro", expiresAt: new Date(Date.now() + 60_000).toISOString()
+  }, secret);
+  try {
+    const a = token("proxy-a"), b = token("proxy-b");
+    assert.equal((await send("/v1/translate", "192.0.2.1", requestBody, a)).status, 200);
+    const blocked = await send("/v1/translate", "192.0.2.1", requestBody, a);
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("retry-after")) > 0);
+    assert.equal((await send("/v1/translate", "192.0.2.2", requestBody, b)).status, 200);
+    assert.equal(lookups, 2);
+    assert.equal(translations, 2);
+    const purchase = { platform: "apple", signedTransaction: "fixture" };
+    assert.equal((await send("/v1/entitlement/verify", "192.0.2.1", purchase)).status, 200);
+    assert.equal((await send("/v1/entitlement/verify", "192.0.2.1", purchase)).status, 429);
+    assert.equal((await send("/v1/entitlement/verify", "192.0.2.2", purchase)).status, 200);
+    assert.equal(verifications, 2);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test("untrusted forwarded headers cannot reset a translation rate limit", async () => {
+  await withServer({ ...baseConfig, accessMode: "development", rateLimitRequests: 1 }, async base => {
+    const send = ip => fetch(base + "/v1/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Real-IP": ip, "X-Forwarded-For": ip },
+      body: JSON.stringify(requestBody)
+    });
+    assert.equal((await send("192.0.2.1")).status, 200);
+    assert.equal((await send("192.0.2.2")).status, 429);
+  });
+});
