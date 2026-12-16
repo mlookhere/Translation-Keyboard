@@ -10,6 +10,7 @@ final class KeyboardViewController: UIInputViewController {
     private let toneButton = UIButton(type: .system)
     private let modeButton = UIButton(type: .system)
     private let insertButton = UIButton(type: .system)
+    private let originalButton = UIButton(type: .system)
     private let sourceLabel = UILabel()
     private let translationLabel = UILabel()
     private let meaningLabel = UILabel()
@@ -166,9 +167,15 @@ final class KeyboardViewController: UIInputViewController {
         let returnKey = makeButton("↵") { [weak self] in self?.state.type("\n") }
         returnKey.accessibilityLabel = "Return"
         actions.addArrangedSubview(returnKey)
-        configureButton(insertButton, title: "Finish") { [weak self] in self?.commitCurrentTranslation() }
-        actions.addArrangedSubview(insertButton)
         root.addArrangedSubview(actions)
+
+        configureButton(originalButton, title: "Insert original") { [weak self] in self?.commitOriginalText() }
+        configureButton(insertButton, title: "Finish") { [weak self] in self?.commitCurrentTranslation() }
+        let commitActions = UIStackView(arrangedSubviews: [originalButton, insertButton])
+        commitActions.axis = .horizontal
+        commitActions.spacing = 4
+        commitActions.distribution = .fillEqually
+        root.addArrangedSubview(commitActions)
 
         view.heightAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
     }
@@ -243,6 +250,7 @@ final class KeyboardViewController: UIInputViewController {
         modeButton.setTitle(state.mode == .live ? "Live" : "Review", for: .normal)
         insertButton.setTitle(state.mode == .live ? "Finish" : "Insert", for: .normal)
         insertButton.isEnabled = state.canCommit
+        originalButton.isEnabled = !state.originalTextForInsertion.isEmpty && (liveWarning.isEmpty || liveTracker.hasCommittedText)
         globeButton?.isHidden = !needsInputModeSwitchKey
 
         let pinyinSuffix = state.pinyin.isEmpty ? "" : "  [\(state.pinyin)]"
@@ -330,6 +338,22 @@ final class KeyboardViewController: UIInputViewController {
         } else {
             pauseLiveInsertion("Live insertion paused because this text field does not expose reliable cursor context")
         }
+    }
+
+    private func commitOriginalText() {
+        let value = state.originalTextForInsertion
+        guard !value.isEmpty, activeDocumentIdentifier == textDocumentProxy.documentIdentifier else { return }
+        // A paused fragment may no longer be safely identifiable.
+        guard liveWarning.isEmpty || liveTracker.hasCommittedText else { return }
+        guard rollbackLiveDraft() else {
+            pauseLiveInsertion("Could not safely remove the live fragment; review the text field")
+            return
+        }
+        applyingHostEdit = true
+        textDocumentProxy.insertText(value)
+        applyingHostEdit = false
+        liveWarning = ""
+        state.clearAfterOriginalInsert()
     }
 
     private func commitCurrentTranslation() {
