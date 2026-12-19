@@ -22,6 +22,7 @@ class TranslateInputMethodService : InputMethodService() {
     private lateinit var toneButton: Button
     private lateinit var modeButton: Button
     private lateinit var insertButton: Button
+    private lateinit var originalButton: Button
     private lateinit var sourceView: TextView
     private lateinit var translationView: TextView
     private lateinit var meaningView: TextView
@@ -33,6 +34,7 @@ class TranslateInputMethodService : InputMethodService() {
     private var hasSelection = false
     private var applyingHostEdit = false
     private var liveWarning = ""
+    private var unresolvedLiveFragment = false
     private var shifted = false
     private var page = KeyboardPage.LETTERS
     private lateinit var preferences: AppPreferences
@@ -86,9 +88,13 @@ class TranslateInputMethodService : InputMethodService() {
         actions.addView(button("⌫", "Delete") { if (privateField) deleteRaw() else state.backspace() }, weight())
         actions.addView(button("Space") { inputValue(" ") }, weight(1.4f))
         actions.addView(button("↵", "Return") { inputValue("\n") }, weight())
-        insertButton = button("Finish") { commitCurrentTranslation() }
-        actions.addView(insertButton, weight(1.4f))
         root.addView(actions)
+        originalButton = button("Insert original") { commitOriginalText() }
+        insertButton = button("Finish") { commitCurrentTranslation() }
+        val commitActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        commitActions.addView(originalButton, weight())
+        commitActions.addView(insertButton, weight())
+        root.addView(commitActions)
 
         rebuildKeys(); refresh(); return root
     }
@@ -111,10 +117,11 @@ class TranslateInputMethodService : InputMethodService() {
             if (privateField || !restarting) {
                 liveTracker.reset()
                 liveWarning = ""
+                unresolvedLiveFragment = false
                 state.resetForNewDocument()
             }
             state.setTranslationEnabled(cloudTranslationAvailable())
-            if (!privateField) {
+            if (!privateField && !unresolvedLiveFragment) {
                 val sourceChanged = state.syncSourcePreference()
                 val targetChanged = state.applySuggestedReplyTarget()
                 if (sourceChanged || targetChanged) {
@@ -149,6 +156,7 @@ class TranslateInputMethodService : InputMethodService() {
         super.onWindowShown()
         if (::state.isInitialized && !privateField) {
             state.setTranslationEnabled(cloudTranslationAvailable())
+            if (unresolvedLiveFragment) { refresh(); return }
             val sourceChanged = state.syncSourcePreference()
             val targetChanged = state.applySuggestedReplyTarget()
             if (sourceChanged || targetChanged) {
@@ -169,14 +177,17 @@ class TranslateInputMethodService : InputMethodService() {
         if (state.mode == TranslationMode.LIVE && liveTracker.hasCommittedText && !liveTracker.sourceStillValid(state.sourceText)) {
             if (!rollbackLiveDraft()) pauseLiveInsertion("Live insertion paused because earlier source text was edited")
         }
-        if (state.mode == TranslationMode.LIVE && !privateField && cloudTranslationAvailable()) reconcileLiveInsertion()
+        if (!unresolvedLiveFragment && state.mode == TranslationMode.LIVE && !privateField && cloudTranslationAvailable()) reconcileLiveInsertion()
 
         sourceButton.text = state.sourceLanguage.short
         targetButton.text = state.targetLanguage.short
         toneButton.text = state.tone.replaceFirstChar { it.uppercase() }
         modeButton.text = if (state.mode == TranslationMode.LIVE) "Live" else "Review"
         insertButton.text = if (state.mode == TranslationMode.LIVE) "Finish" else "Insert"
-        insertButton.isEnabled = state.canCommit
+        insertButton.isEnabled = !privateField && !unresolvedLiveFragment && state.canCommit
+        modeButton.isEnabled = !unresolvedLiveFragment
+        originalButton.text = if (unresolvedLiveFragment) "Discard draft" else "Insert original"
+        originalButton.isEnabled = !privateField && (unresolvedLiveFragment || state.originalTextForInsertion.isNotEmpty())
         val cloud = cloudTranslationAvailable()
         sourceView.text = when {
             privateField -> "Translation off for this field · use 🌐 if needed"
@@ -187,8 +198,8 @@ class TranslateInputMethodService : InputMethodService() {
         translationView.text = if (privateField || !cloud) "" else "Translation$busy: ${state.translation.ifEmpty { "—" }}"
         val confidence = state.confidence?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
         meaningView.text = if (privateField || !cloud) "" else "Meaning check$confidence: ${state.meaningCheck.ifEmpty { "—" }}"
-        val warning = liveWarning.ifEmpty { state.warning }
-        warningView.text = if (privateField || !cloud || warning.isBlank()) "" else "⚠ $warning"
+        val warning = if (unresolvedLiveFragment) "Review the host text, then discard this draft to resume typing" else liveWarning.ifEmpty { if (cloud) state.warning else "" }
+        warningView.text = if (privateField || warning.isBlank()) "" else "⚠ $warning"
         rebuildCandidates(); rebuildQuickTargets()
     }
 
@@ -275,8 +286,12 @@ class TranslateInputMethodService : InputMethodService() {
     }
 
     private fun toggleMode() {
+        if (unresolvedLiveFragment) return
         if (state.mode == TranslationMode.LIVE) {
-            if (!rollbackLiveDraft()) liveWarning = "A live fragment remains in the text field; review it before sending"
+            if (!rollbackLiveDraft()) {
+                pauseLiveInsertion("A live fragment remains in the text field")
+                return
+            }
             state.setMode(TranslationMode.REVIEW)
         } else {
             liveWarning = ""
@@ -286,8 +301,10 @@ class TranslateInputMethodService : InputMethodService() {
     }
 
     private fun prepareForRetranslation(action: () -> Unit) {
+        if (unresolvedLiveFragment) return
         if (state.mode == TranslationMode.LIVE && liveTracker.hasCommittedText && !rollbackLiveDraft()) {
             pauseLiveInsertion("Live insertion paused because the existing host text could not be safely replaced")
+            return
         }
         action()
     }
@@ -306,8 +323,40 @@ class TranslateInputMethodService : InputMethodService() {
         }
     }
 
+    private fun commitOriginalText() {
+        if (privateField) return
+        if (unresolvedLiveFragment) {
+            unresolvedLiveFragment = false
+            liveWarning = ""
+            state.resetForNewDocument()
+            return
+        }
+        val value = state.originalTextForInsertion
+        if (value.isEmpty()) return
+        val connection = currentInputConnection
+        val previous = liveTracker.committedTranslation
+        applyingHostEdit = true
+        val inserted = try {
+            liveHost.insertOriginal(value, previous, connection, hasSelection)
+        } finally {
+            applyingHostEdit = false
+        }
+        if (!inserted) {
+            if (previous.isNotEmpty() && !liveHost.stillMatches(previous, connection, hasSelection)) {
+                unresolvedLiveFragment = true
+                liveTracker.reset()
+            }
+            liveWarning = "Could not insert the original into this text field"
+            refresh()
+            return
+        }
+        liveTracker.reset()
+        liveWarning = ""
+        state.clearAfterOriginalInsert()
+    }
+
     private fun commitCurrentTranslation() {
-        if (privateField || !state.canCommit) return
+        if (privateField || unresolvedLiveFragment || !state.canCommit) return
         val value = state.translation
 
         if (state.mode == TranslationMode.REVIEW) {
@@ -348,9 +397,11 @@ class TranslateInputMethodService : InputMethodService() {
     }
 
     private fun pauseLiveInsertion(reason: String) {
+        unresolvedLiveFragment = unresolvedLiveFragment || liveTracker.hasCommittedText
         liveWarning = reason
         liveTracker.reset()
-        if (state.mode != TranslationMode.REVIEW) state.setMode(TranslationMode.REVIEW)
+        if (!unresolvedLiveFragment && state.mode != TranslationMode.REVIEW) state.setMode(TranslationMode.REVIEW)
+        else refresh()
     }
 
     private fun inputValue(value: String) {
