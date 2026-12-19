@@ -19,6 +19,13 @@ class LiveInputConnectionHost {
         }
     }
 
+    fun insertOriginal(text: String, replacing: String, connection: InputConnection?, hasSelection: Boolean): Boolean {
+        if (text.isEmpty() || connection == null) return false
+        if (replacing.isEmpty()) return connection.commitText(text, 1)
+        if (hasSelection || hasHostSelection(connection)) return false
+        return replace(replacing, text, connection)
+    }
+
     fun remove(text: String, connection: InputConnection?, hasSelection: Boolean): Boolean {
         if (text.isEmpty()) return true
         if (connection == null || hasSelection || hasHostSelection(connection) || connection.getTextBeforeCursor(1, 0) == null) return false

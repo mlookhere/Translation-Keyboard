@@ -95,6 +95,57 @@ class KeyboardStateTest {
         assertFalse(state.canCommit)
     }
 
+    @Test fun originalTextWorksWithoutCloudAccess() = withFixture {
+        state.setTranslationEnabled(false)
+        state.type("Hello ")
+        state.type("\n")
+        assertFalse(state.canCommit)
+        assertEquals("Hello \n", state.originalTextForInsertion)
+        state.clearAfterOriginalInsert()
+        assertEquals("", state.originalTextForInsertion)
+        assertFalse(state.isTranslating)
+    }
+
+    @Test fun originalIncludesPendingPinyinCandidateOrLiteral() = withFixture {
+        state.setTranslationEnabled(false)
+        state.selectSource(Languages.inputByCode("zh-Hans"))
+        state.type("n")
+        state.type("i")
+        assertEquals("你", state.originalTextForInsertion)
+        assertEquals("ni", state.pinyin)
+        assertEquals("", state.sourceText)
+        state.clearAfterOriginalInsert()
+        assertTrue(state.pinyinCandidates.isEmpty())
+        state.type("z")
+        state.type("z")
+        assertEquals("zz", state.originalTextForInsertion)
+    }
+
+    @Test fun originalPreservesComposedHangul() = withFixture {
+        state.setTranslationEnabled(false)
+        state.selectSource(Languages.inputByCode("ko"))
+        listOf("ㅎ", "ㅏ", "ㄴ").forEach(state::type)
+        assertEquals("한", state.originalTextForInsertion)
+        state.clearAfterOriginalInsert()
+        state.type("ㄱ")
+        assertEquals("ㄱ", state.originalTextForInsertion)
+    }
+
+    @Test fun originalCommitInvalidatesQueuedResponseEvenWhenDraftRepeats() = withFixture {
+        state.type("hello")
+        completeWorker()
+        state.clearAfterOriginalInsert()
+        assertEquals("", state.originalTextForInsertion)
+        state.type("hello")
+        deliver()
+        assertFalse(state.canCommit)
+        assertEquals("", state.translation)
+        completeWorker()
+        deliver()
+        assertEquals("result 2", state.translation)
+        assertTrue(state.canCommit)
+    }
+
     private fun withFixture(test: Fixture.() -> Unit) {
         val fixture = Fixture()
         try { fixture.test() } finally { fixture.state.close() }
