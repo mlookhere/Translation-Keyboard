@@ -164,8 +164,9 @@ class KeyboardState internal constructor(
             sourceText += pinyinCandidates.firstOrNull() ?: pinyin
             pinyin = ""
             pinyinCandidates = emptyList()
+            if (value == " ") return
         }
-        sourceText += when (value) { " " -> ""; "." -> "。"; "," -> "，"; "?" -> "？"; "!" -> "！"; else -> value }
+        sourceText += when (value) { "." -> "。"; "," -> "，"; "?" -> "？"; "!" -> "！"; else -> value }
     }
 
     fun chooseCandidate(candidate: String) {
