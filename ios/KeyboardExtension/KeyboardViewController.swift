@@ -41,6 +41,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        updateGlobeVisibility()
         refreshAccessState()
         let sourceChanged = hasFullAccess && state.syncSourcePreference()
         let targetChanged = hasFullAccess && state.applySuggestedReplyTarget()
@@ -49,6 +50,15 @@ final class KeyboardViewController: UIInputViewController {
             configureLanguageMenus()
             rebuildKeys()
         }
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        updateGlobeVisibility()
+    }
+
+    private func updateGlobeVisibility() {
+        globeButton?.isHidden = !needsInputModeSwitchKey
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -158,10 +168,14 @@ final class KeyboardViewController: UIInputViewController {
         let shift = makeButton("⇧") { [weak self] in self?.toggleShift() }
         shift.accessibilityLabel = "Shift"
         actions.addArrangedSubview(shift)
-        let globe = makeButton("🌐") { [weak self] in self?.advanceToNextInputMode() }
+        let globe = UIButton(type: .system)
+        configureButton(globe, title: "🌐")
+        globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         globe.accessibilityLabel = "Next keyboard"
+        globe.accessibilityHint = "Touch and hold to choose a keyboard"
         globeButton = globe
         actions.addArrangedSubview(globe)
+        updateGlobeVisibility()
         let backspace = makeButton("⌫") { [weak self] in self?.state.backspace() }
         backspace.accessibilityLabel = "Delete"
         actions.addArrangedSubview(backspace)
@@ -255,7 +269,7 @@ final class KeyboardViewController: UIInputViewController {
         modeButton.isEnabled = !unresolvedLiveFragment
         originalButton.setTitle(unresolvedLiveFragment ? "Discard draft" : "Insert original", for: .normal)
         originalButton.isEnabled = unresolvedLiveFragment || !state.originalTextForInsertion.isEmpty
-        globeButton?.isHidden = !needsInputModeSwitchKey
+        updateGlobeVisibility()
 
         let pinyinSuffix = state.pinyin.isEmpty ? "" : "  [\(state.pinyin)]"
         sourceLabel.text = "You: \(state.sourceText)\(pinyinSuffix)"
@@ -437,13 +451,15 @@ final class KeyboardViewController: UIInputViewController {
         return button
     }
 
-    private func configureButton(_ button: UIButton, title: String, action: @escaping () -> Void) {
+    private func configureButton(_ button: UIButton, title: String, action: (() -> Void)? = nil) {
         button.setTitle(title, for: .normal)
         button.titleLabel?.font = .systemFont(ofSize: 16)
         button.backgroundColor = .tertiarySystemBackground
         button.layer.cornerRadius = 6
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
-        button.addAction(UIAction { [weak self] _ in self?.feedback.selectionChanged(); action() }, for: .touchUpInside)
+        if let action {
+            button.addAction(UIAction { [weak self] _ in self?.feedback.selectionChanged(); action() }, for: .touchUpInside)
+        }
     }
 }
 
