@@ -81,6 +81,52 @@ class LiveInputConnectionHostTest {
         assertTrue(host.remove("", null, true))
     }
 
+    @Test fun originalInsertionDoesNotRequireReadableContext() {
+        val editor = Editor("prefix ").apply { readable = false }
+        assertTrue(host.insertOriginal("你好 한", "", editor.connection, false))
+        assertEquals("prefix 你好 한", editor.text)
+        assertEquals(0, editor.deletions)
+    }
+
+    @Test fun originalInsertionReportsRejectedCommitOrMissingConnection() {
+        val editor = Editor("prefix ").apply { failNextCommit = true }
+        assertFalse(host.insertOriginal("hello", "", editor.connection, false))
+        assertFalse(host.insertOriginal("hello", "", null, false))
+        assertFalse(host.insertOriginal("", "", editor.connection, false))
+        assertEquals("prefix ", editor.text)
+        assertEquals(1, editor.commits)
+    }
+
+    @Test fun originalReplacesOnlyMatchingLiveTail() {
+        val editor = Editor("prefix old")
+        assertTrue(host.insertOriginal("original", "old", editor.connection, false))
+        assertEquals("prefix original", editor.text)
+        assertEquals(1, editor.deletions)
+        assertEquals(editor.begins, editor.ends)
+    }
+
+    @Test fun originalRejectsUnsafeLiveReplacement() {
+        val editor = Editor("prefix edited")
+        assertFalse(host.insertOriginal("original", "old", editor.connection, false))
+        editor.text = "prefix old"
+        assertFalse(host.insertOriginal("original", "old", editor.connection, true))
+        editor.selection = "old"
+        assertFalse(host.insertOriginal("original", "old", editor.connection, false))
+        editor.selection = null
+        editor.readable = false
+        assertFalse(host.insertOriginal("original", "old", editor.connection, false))
+        assertEquals("prefix old", editor.text)
+        assertEquals(0, editor.commits + editor.deletions)
+    }
+
+    @Test fun failedOriginalReplacementRestoresLiveTail() {
+        val editor = Editor("prefix old").apply { failNextCommit = true }
+        assertFalse(host.insertOriginal("original", "old", editor.connection, false))
+        assertEquals("prefix old", editor.text)
+        assertTrue(host.stillMatches("old", editor.connection, false))
+        assertEquals(editor.begins, editor.ends)
+    }
+
     private class Editor(var text: String) {
         var selection: String? = null
         var readable = true
