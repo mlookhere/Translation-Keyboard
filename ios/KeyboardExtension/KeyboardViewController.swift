@@ -23,6 +23,7 @@ final class KeyboardViewController: UIInputViewController {
     private var globeButton: UIButton?
     private var activeDocumentIdentifier: UUID?
     private var liveWarning = ""
+    private var unresolvedLiveFragment = false
     private var applyingHostEdit = false
     private var shifted = false
     private var page: KeyboardPage = .letters
@@ -66,6 +67,7 @@ final class KeyboardViewController: UIInputViewController {
             liveHost.reset()
             liveTracker.reset()
             liveWarning = ""
+            unresolvedLiveFragment = false
             state.resetForNewDocument()
             let sourceChanged = hasFullAccess && state.syncSourcePreference()
             let targetChanged = hasFullAccess && state.applySuggestedReplyTarget()
@@ -84,7 +86,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshAccessState() {
         if !hasFullAccess, liveTracker.hasCommittedText {
-            if !rollbackLiveDraft() { liveWarning = "A live fragment remains in the text field; review it before sending" }
+            if !rollbackLiveDraft() { pauseLiveInsertion("A live fragment remains in the text field") }
         }
         state.setTranslationEnabled(hasFullAccess)
     }
@@ -249,8 +251,10 @@ final class KeyboardViewController: UIInputViewController {
         toneButton.setTitle(state.tone.rawValue.capitalized, for: .normal)
         modeButton.setTitle(state.mode == .live ? "Live" : "Review", for: .normal)
         insertButton.setTitle(state.mode == .live ? "Finish" : "Insert", for: .normal)
-        insertButton.isEnabled = state.canCommit
-        originalButton.isEnabled = !state.originalTextForInsertion.isEmpty && (liveWarning.isEmpty || liveTracker.hasCommittedText)
+        insertButton.isEnabled = state.canCommit && !unresolvedLiveFragment
+        modeButton.isEnabled = !unresolvedLiveFragment
+        originalButton.setTitle(unresolvedLiveFragment ? "Discard draft" : "Insert original", for: .normal)
+        originalButton.isEnabled = unresolvedLiveFragment || !state.originalTextForInsertion.isEmpty
         globeButton?.isHidden = !needsInputModeSwitchKey
 
         let pinyinSuffix = state.pinyin.isEmpty ? "" : "  [\(state.pinyin)]"
@@ -258,7 +262,9 @@ final class KeyboardViewController: UIInputViewController {
         translationLabel.text = "Translation\(state.isTranslating ? " …" : ""): \(state.translation.isEmpty ? "—" : state.translation)"
         let confidence = state.confidence.map { " · \(Int($0 * 100))%" } ?? ""
         meaningLabel.text = "Meaning check\(confidence): \(state.meaningCheck.isEmpty ? "—" : state.meaningCheck)"
-        if !state.translationEnabled {
+        if unresolvedLiveFragment {
+            warningLabel.text = "Review the host text, then discard this draft to resume typing"
+        } else if !state.translationEnabled {
             warningLabel.text = "Enable Full Access to use cloud translation"
         } else if !liveWarning.isEmpty {
             warningLabel.text = "⚠ \(liveWarning)"
@@ -301,9 +307,13 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func toggleMode() {
+        guard !unresolvedLiveFragment else { return }
         feedback.selectionChanged()
         if state.mode == .live {
-            if !rollbackLiveDraft() { liveWarning = "A live fragment remains in the text field; review it before sending" }
+            if !rollbackLiveDraft() {
+                pauseLiveInsertion("A live fragment remains in the text field")
+                return
+            }
             state.setMode(.review)
         } else {
             liveWarning = ""
@@ -341,10 +351,16 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func commitOriginalText() {
+        guard activeDocumentIdentifier == textDocumentProxy.documentIdentifier else { return }
+        if unresolvedLiveFragment {
+            // Explicitly discard only the local draft; do not edit unidentified host text.
+            unresolvedLiveFragment = false
+            liveWarning = ""
+            state.resetForNewDocument()
+            return
+        }
         let value = state.originalTextForInsertion
-        guard !value.isEmpty, activeDocumentIdentifier == textDocumentProxy.documentIdentifier else { return }
-        // A paused fragment may no longer be safely identifiable.
-        guard liveWarning.isEmpty || liveTracker.hasCommittedText else { return }
+        guard !value.isEmpty else { return }
         guard rollbackLiveDraft() else {
             pauseLiveInsertion("Could not safely remove the live fragment; review the text field")
             return
@@ -357,7 +373,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func commitCurrentTranslation() {
-        guard state.canCommit else { return }
+        guard state.canCommit, !unresolvedLiveFragment else { return }
         let value = state.translation
 
         if state.mode == .review {
@@ -394,10 +410,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func pauseLiveInsertion(_ reason: String) {
+        unresolvedLiveFragment = unresolvedLiveFragment || liveTracker.hasCommittedText
         liveWarning = reason
         liveTracker.reset()
         liveHost.reset()
         if state.mode != .review { state.setMode(.review) }
+        else { refreshFromState() }
     }
 
     private func makeButton(_ title: String, alternates: [String] = [], action: @escaping () -> Void) -> UIButton {
