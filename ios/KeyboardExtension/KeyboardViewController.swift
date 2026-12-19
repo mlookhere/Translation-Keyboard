@@ -52,6 +52,11 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        state.releasePinyinCache()
+    }
+
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         updateGlobeVisibility()

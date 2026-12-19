@@ -26,6 +26,7 @@ final class KeyboardState {
 
     private let translationService: any TranslationClient
     private let preferences: KeyboardPreferences
+    private let makePinyinProvider: () -> any PinyinCandidateProvider
     private var cachedPinyinProvider: (any PinyinCandidateProvider)?
     private var translationTask: Task<Void, Never>?
     private var translatedSourceText = ""
@@ -35,12 +36,12 @@ final class KeyboardState {
 
     init(
         translationService: any TranslationClient = ConfiguredTranslationService(),
-        pinyinProvider: (any PinyinCandidateProvider)? = nil,
+        makePinyinProvider: @escaping () -> any PinyinCandidateProvider = { BundledPinyinCandidateProvider() },
         preferences: KeyboardPreferences = KeyboardPreferences()
     ) {
         self.translationService = translationService
         self.preferences = preferences
-        self.cachedPinyinProvider = pinyinProvider
+        self.makePinyinProvider = makePinyinProvider
 
         let saved = preferences.load()
         let source = Languages.inputByCode(saved.sourceCode) ?? Languages.inputByCode("en")!
@@ -178,7 +179,8 @@ final class KeyboardState {
         case .hangul:
             hangul.backspace(); sourceText = hangul.text
         case .pinyin where !pinyin.isEmpty:
-            pinyin.removeLast(); pinyinCandidates = pinyinProviderInstance().candidates(for: pinyin)
+            pinyin.removeLast()
+            pinyinCandidates = pinyin.isEmpty ? [] : pinyinProviderInstance().candidates(for: pinyin)
         default:
             if !sourceText.isEmpty { sourceText.removeLast() }
         }
@@ -215,9 +217,13 @@ final class KeyboardState {
         notify()
     }
 
+    func releasePinyinCache() {
+        cachedPinyinProvider = nil
+    }
+
     private func pinyinProviderInstance() -> any PinyinCandidateProvider {
         if let cachedPinyinProvider { return cachedPinyinProvider }
-        let provider = BundledPinyinCandidateProvider()
+        let provider = makePinyinProvider()
         cachedPinyinProvider = provider
         return provider
     }

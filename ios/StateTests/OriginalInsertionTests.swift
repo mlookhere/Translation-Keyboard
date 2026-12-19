@@ -9,16 +9,28 @@ private struct UnavailableClient: TranslationClient {
     }
 }
 
+private final class TrackingPinyinProvider: PinyinCandidateProvider {
+    private let lexicon = PinyinLexicon(lines: ["ni\t你 尼", "n\t嗯"])
+
+    func candidates(for pinyin: String) -> [String] {
+        lexicon.candidates(for: pinyin)
+    }
+}
+
 @MainActor
 struct OriginalInsertionTests {
-    private func withState(source: String = "en", _ run: (KeyboardState) -> Void) {
+    private func withState(
+        source: String = "en",
+        makePinyinProvider: @escaping () -> any PinyinCandidateProvider = { PinyinLexicon(lines: ["ni\t你 尼"]) },
+        _ run: (KeyboardState) -> Void
+    ) {
         let suite = "OriginalInsertionTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(source, forKey: "sourceLanguage")
         let state = KeyboardState(
             translationService: UnavailableClient(),
-            pinyinProvider: PinyinLexicon(lines: ["ni\t你 尼"]),
+            makePinyinProvider: makePinyinProvider,
             preferences: KeyboardPreferences(defaults: defaults, shared: SharedReplyPreferences(defaults: nil))
         )
         state.setTranslationEnabled(false)
@@ -67,6 +79,70 @@ struct OriginalInsertionTests {
             state.clearAfterOriginalInsert()
             #expect(state.hangul.text.isEmpty)
             #expect(state.originalTextForInsertion.isEmpty)
+        }
+    }
+
+    @Test func memoryWarningReleasesAndLazilyReloadsProvider() {
+        var loads = 0
+        weak var provider: TrackingPinyinProvider?
+        withState(source: "zh-Hans", makePinyinProvider: {
+            loads += 1
+            let instance = TrackingPinyinProvider()
+            provider = instance
+            return instance
+        }) { state in
+            #expect(loads == 0)
+            state.releasePinyinCache()
+            #expect(loads == 0)
+            state.choosePinyinCandidate("你好")
+            state.type("n")
+            state.type("i")
+            #expect(loads == 1)
+            #expect(provider != nil)
+            let candidates = state.pinyinCandidates
+            #expect(candidates == ["你", "尼"])
+            state.releasePinyinCache()
+            #expect(provider == nil)
+            #expect(state.sourceText == "你好")
+            #expect(state.pinyin == "ni")
+            #expect(state.pinyinCandidates == candidates)
+            #expect(state.originalTextForInsertion == "你好你")
+            #expect(loads == 1)
+            state.backspace()
+            #expect(loads == 2)
+            #expect(state.pinyinCandidates == ["嗯"])
+            state.type("i")
+            #expect(state.pinyinCandidates == candidates)
+            #expect(loads == 2)
+            state.backspace()
+            state.releasePinyinCache()
+            state.backspace()
+            #expect(state.pinyin.isEmpty)
+            #expect(state.pinyinCandidates.isEmpty)
+            #expect(loads == 2)
+        }
+    }
+
+    @Test func releasingPinyinCacheDoesNotChangeHangulOrTranslation() {
+        var loads = 0
+        withState(source: "ko", makePinyinProvider: {
+            loads += 1
+            return TrackingPinyinProvider()
+        }) { state in
+            state.type("ㅎ")
+            state.type("ㅏ")
+            state.type("ㄴ")
+            state.translation = "Korean"
+            state.meaningCheck = "한"
+            let target = state.targetLanguage.code
+            let mode = state.mode
+            state.releasePinyinCache()
+            #expect(state.originalTextForInsertion == "한")
+            #expect(state.translation == "Korean")
+            #expect(state.meaningCheck == "한")
+            #expect(state.targetLanguage.code == target)
+            #expect(state.mode == mode)
+            #expect(loads == 0)
         }
     }
 
