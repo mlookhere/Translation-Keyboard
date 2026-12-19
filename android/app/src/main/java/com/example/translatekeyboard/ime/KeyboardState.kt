@@ -193,6 +193,15 @@ class KeyboardState internal constructor(
         onChanged()
     }
 
+    val originalTextForInsertion: String
+        get() = sourceText + if (pinyin.isEmpty()) "" else (pinyinCandidates.firstOrNull() ?: pinyin)
+
+    fun clearAfterOriginalInsert() {
+        clearContext()
+        resetComposition()
+        onChanged()
+    }
+
     fun clearAfterInsert() {
         if (sourceText.isNotBlank() && translation.isNotBlank()) {
             previousSource = sourceText
