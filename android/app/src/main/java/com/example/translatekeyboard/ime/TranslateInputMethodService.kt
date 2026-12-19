@@ -85,7 +85,7 @@ class TranslateInputMethodService : InputMethodService() {
         actions.addView(button("123", "Numbers and symbols") { togglePage() }, weight())
         actions.addView(button("⇧", "Shift") { shifted = !shifted; rebuildKeys() }, weight())
         actions.addView(button("🌐", "Next keyboard") { switchToNextInputMethod(false) }, weight())
-        actions.addView(button("⌫", "Delete") { if (privateField) deleteRaw() else state.backspace() }, weight())
+        actions.addView(button("⌫", "Delete") { if (privateField) deleteRaw() else if (!unresolvedLiveFragment) state.backspace() }, weight())
         actions.addView(button("Space") { inputValue(" ") }, weight(1.4f))
         actions.addView(button("↵", "Return") { inputValue("\n") }, weight())
         root.addView(actions)
@@ -172,12 +172,12 @@ class TranslateInputMethodService : InputMethodService() {
 
     override fun onDestroy() { if (::state.isInitialized) state.close(); super.onDestroy() }
 
-    private fun refresh() {
+    private fun refresh(reconcile: Boolean = true) {
         if (!::root.isInitialized) return
-        if (state.mode == TranslationMode.LIVE && liveTracker.hasCommittedText && !liveTracker.sourceStillValid(state.sourceText)) {
+        if (reconcile && state.mode == TranslationMode.LIVE && liveTracker.hasCommittedText && !liveTracker.sourceStillValid(state.sourceText)) {
             if (!rollbackLiveDraft()) pauseLiveInsertion("Live insertion paused because earlier source text was edited")
         }
-        if (!unresolvedLiveFragment && state.mode == TranslationMode.LIVE && !privateField && cloudTranslationAvailable()) reconcileLiveInsertion()
+        if (reconcile && !unresolvedLiveFragment && state.mode == TranslationMode.LIVE && !privateField && cloudTranslationAvailable()) reconcileLiveInsertion()
 
         sourceButton.text = state.sourceLanguage.short
         targetButton.text = state.targetLanguage.short
@@ -212,7 +212,7 @@ class TranslateInputMethodService : InputMethodService() {
 
     private fun rebuildCandidates() {
         candidates.removeAllViews()
-        state.pinyinCandidates.take(8).forEach { candidate -> candidates.addView(button(candidate) { state.chooseCandidate(candidate) }) }
+        state.pinyinCandidates.take(8).forEach { candidate -> candidates.addView(button(candidate) { if (!unresolvedLiveFragment) state.chooseCandidate(candidate) }) }
     }
 
     private fun rebuildKeys() {
@@ -329,6 +329,7 @@ class TranslateInputMethodService : InputMethodService() {
             unresolvedLiveFragment = false
             liveWarning = ""
             state.resetForNewDocument()
+            state.setMode(TranslationMode.REVIEW)
             return
         }
         val value = state.originalTextForInsertion
@@ -347,7 +348,7 @@ class TranslateInputMethodService : InputMethodService() {
                 liveTracker.reset()
             }
             liveWarning = "Could not insert the original into this text field"
-            refresh()
+            refresh(reconcile = false)
             return
         }
         liveTracker.reset()
@@ -405,7 +406,7 @@ class TranslateInputMethodService : InputMethodService() {
     }
 
     private fun inputValue(value: String) {
-        if (privateField) currentInputConnection?.commitText(value, 1) else state.type(value)
+        if (privateField) currentInputConnection?.commitText(value, 1) else if (!unresolvedLiveFragment) state.type(value)
     }
 
     private fun deleteRaw() {
