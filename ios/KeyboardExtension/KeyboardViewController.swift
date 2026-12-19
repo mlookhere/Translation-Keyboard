@@ -19,6 +19,10 @@ final class KeyboardViewController: UIInputViewController {
     private let candidatesStack = UIStackView()
     private let candidatesScroll = UIScrollView()
     private let keysStack = UIStackView()
+    private let root = UIStackView()
+    private var preferredHeight: NSLayoutConstraint?
+    private var candidateHeight: NSLayoutConstraint?
+    private var layoutMetrics: KeyboardLayoutMetrics?
     private let feedback = UISelectionFeedbackGenerator()
     private var globeButton: UIButton?
     private var activeDocumentIdentifier: UUID?
@@ -60,6 +64,16 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         updateGlobeVisibility()
+        updateLayoutMetrics()
+    }
+
+    private func updateLayoutMetrics() {
+        let metrics = KeyboardLayoutMetrics(compactHeight: traitCollection.verticalSizeClass == .compact)
+        guard metrics != layoutMetrics else { return }
+        layoutMetrics = metrics
+        preferredHeight?.constant = CGFloat(metrics.preferredHeight)
+        candidateHeight?.constant = CGFloat(metrics.candidateHeight)
+        root.spacing = CGFloat(metrics.rowSpacing)
     }
 
     private func updateGlobeVisibility() {
@@ -108,18 +122,31 @@ final class KeyboardViewController: UIInputViewController {
 
     private func buildUI() {
         view.backgroundColor = .secondarySystemBackground
-        let root = UIStackView()
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.alwaysBounceVertical = false
+        scroll.delaysContentTouches = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        view.addSubview(scroll)
+
         root.axis = .vertical
-        root.spacing = 5
         root.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(root)
+        scroll.addSubview(root)
 
         NSLayoutConstraint.activate([
-            root.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
-            root.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
-            root.topAnchor.constraint(equalTo: view.topAnchor, constant: 5),
-            root.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -5)
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            root.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 6),
+            root.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -6),
+            root.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 5),
+            root.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -5),
+            root.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -12)
         ])
+        let fillViewport = root.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor, constant: -10)
+        fillViewport.priority = .defaultLow
+        fillViewport.isActive = true
 
         let languageBar = UIStackView(arrangedSubviews: [sourceButton, UILabel.arrowLabel(), targetButton, toneButton, modeButton])
         languageBar.axis = .horizontal
@@ -143,6 +170,8 @@ final class KeyboardViewController: UIInputViewController {
         translationLabel.font = .systemFont(ofSize: 14, weight: .semibold)
         meaningLabel.textColor = .secondaryLabel
         warningLabel.textColor = .systemOrange
+        warningLabel.numberOfLines = 0
+        warningLabel.setContentCompressionResistancePriority(.required, for: .vertical)
 
         candidatesStack.axis = .horizontal
         candidatesStack.spacing = 4
@@ -156,7 +185,10 @@ final class KeyboardViewController: UIInputViewController {
             candidatesStack.bottomAnchor.constraint(equalTo: candidatesScroll.contentLayoutGuide.bottomAnchor),
             candidatesStack.heightAnchor.constraint(equalTo: candidatesScroll.frameLayoutGuide.heightAnchor)
         ])
-        candidatesScroll.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        let stripHeight = candidatesScroll.heightAnchor.constraint(equalToConstant: 38)
+        stripHeight.priority = UILayoutPriority(999)
+        stripHeight.isActive = true
+        candidateHeight = stripHeight
         root.addArrangedSubview(candidatesScroll)
 
         keysStack.axis = .vertical
@@ -198,7 +230,11 @@ final class KeyboardViewController: UIInputViewController {
         commitActions.distribution = .fillEqually
         root.addArrangedSubview(commitActions)
 
-        view.heightAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
+        let height = view.heightAnchor.constraint(equalToConstant: 400)
+        height.priority = .defaultHigh
+        height.isActive = true
+        preferredHeight = height
+        updateLayoutMetrics()
     }
 
     private func configureLanguageMenus() {
@@ -290,6 +326,7 @@ final class KeyboardViewController: UIInputViewController {
         } else {
             warningLabel.text = state.warning.isEmpty ? "" : "⚠ \(state.warning)"
         }
+        warningLabel.isHidden = warningLabel.text?.isEmpty != false
         refreshCandidates()
         refreshQuickTargets()
     }
@@ -461,7 +498,11 @@ final class KeyboardViewController: UIInputViewController {
         button.titleLabel?.font = .systemFont(ofSize: 16)
         button.backgroundColor = .tertiarySystemBackground
         button.layer.cornerRadius = 6
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        let minimumHeight = button.heightAnchor.constraint(greaterThanOrEqualToConstant: 36)
+        minimumHeight.priority = UILayoutPriority(999)
+        minimumHeight.isActive = true
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.75
         if let action {
             button.addAction(UIAction { [weak self] _ in self?.feedback.selectionChanged(); action() }, for: .touchUpInside)
         }

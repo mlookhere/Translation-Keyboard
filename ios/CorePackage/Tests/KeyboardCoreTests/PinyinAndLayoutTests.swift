@@ -98,3 +98,15 @@ import Testing
     #expect(deKeys.contains { $0.value == "ẞ" })
     #expect(!deKeys.contains { $0.value == "SS" })
 }
+
+
+@Test func keyboardLayoutUsesSmallerPreferredHeightInCompactTraits() {
+    let regular = KeyboardLayoutMetrics(compactHeight: false)
+    let compact = KeyboardLayoutMetrics(compactHeight: true)
+    #expect(regular.preferredHeight == 400)
+    #expect(compact.preferredHeight == 300)
+    #expect(compact.rowSpacing < regular.rowSpacing)
+    #expect(compact.candidateHeight < regular.candidateHeight)
+    #expect(compact.candidateHeight >= 36)
+    #expect(regular.candidateHeight >= 36)
+}
