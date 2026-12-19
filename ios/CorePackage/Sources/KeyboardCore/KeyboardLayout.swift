@@ -100,3 +100,17 @@ public enum KeyboardLayouts {
         return localeAlternates[code]?[key] ?? genericAlternates[key] ?? []
     }
 }
+
+
+/// Preferred geometry; the host may impose a smaller viewport.
+public struct KeyboardLayoutMetrics: Equatable, Sendable {
+    public let preferredHeight: Double
+    public let rowSpacing: Double
+    public let candidateHeight: Double
+
+    public init(compactHeight: Bool) {
+        preferredHeight = compactHeight ? 300 : 400
+        rowSpacing = compactHeight ? 3 : 5
+        candidateHeight = compactHeight ? 36 : 38
+    }
+}
