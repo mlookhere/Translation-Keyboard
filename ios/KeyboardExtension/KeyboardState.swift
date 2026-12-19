@@ -153,9 +153,11 @@ final class KeyboardState {
             pinyinCandidates = pinyinProviderInstance().candidates(for: pinyin)
             return
         }
-        if !pinyin.isEmpty { commitBestPinyinCandidateOrFallback() }
+        if !pinyin.isEmpty {
+            commitBestPinyinCandidateOrFallback()
+            if value == " " { return }
+        }
         switch value {
-        case " ": break
         case ".": sourceText += "。"
         case ",": sourceText += "，"
         case "?": sourceText += "？"
