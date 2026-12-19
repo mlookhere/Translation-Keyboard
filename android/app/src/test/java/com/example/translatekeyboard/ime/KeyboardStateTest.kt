@@ -121,6 +121,43 @@ class KeyboardStateTest {
         assertEquals("zz", state.originalTextForInsertion)
     }
 
+    @Test fun pinyinPreservesLiteralSpacesWithoutComposition() = withFixture {
+        state.setTranslationEnabled(false)
+        state.selectSource(Languages.inputByCode("zh-Hans"))
+        state.type(" ")
+        state.type(" ")
+        assertEquals("  ", state.originalTextForInsertion)
+        state.clearAfterOriginalInsert()
+        listOf("n", "i").forEach(state::type)
+        state.chooseCandidate("你")
+        state.type(" ")
+        listOf("1", "2", " ", "3").forEach(state::type)
+        assertEquals("你 12 3", state.originalTextForInsertion)
+        state.backspace()
+        assertEquals("你 12 ", state.originalTextForInsertion)
+        state.backspace()
+        assertEquals("你 12", state.originalTextForInsertion)
+        assertFalse(state.canCommit)
+        assertFalse(state.isTranslating)
+    }
+
+    @Test fun pinyinSpaceCommitsPendingCandidateOrFallback() = withFixture {
+        state.setTranslationEnabled(false)
+        state.selectSource(Languages.inputByCode("zh-Hans"))
+        listOf("n", "i", " ").forEach(state::type)
+        assertEquals("你", state.sourceText)
+        assertTrue(state.pinyin.isEmpty())
+        assertTrue(state.pinyinCandidates.isEmpty())
+        state.type(" ")
+        listOf("z", "z", " ").forEach(state::type)
+        assertEquals("你 zz", state.sourceText)
+        state.type(" ")
+        listOf("n", "i", ".", ",", "?", "!").forEach(state::type)
+        assertEquals("你 zz 你。，？！", state.originalTextForInsertion)
+        state.clearAfterOriginalInsert()
+        assertTrue(state.originalTextForInsertion.isEmpty())
+    }
+
     @Test fun originalPreservesComposedHangul() = withFixture {
         state.setTranslationEnabled(false)
         state.selectSource(Languages.inputByCode("ko"))
