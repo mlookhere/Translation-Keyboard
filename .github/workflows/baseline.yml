@@ -98,6 +98,9 @@ jobs:
       - run: xcodebuild -version && swift --version
       - working-directory: ios/CorePackage
         run: swift test
+      - name: Test actual keyboard extension state
+        working-directory: ios
+        run: swift test
       - working-directory: ios
         run: |
           command -v xcodegen || brew install xcodegen

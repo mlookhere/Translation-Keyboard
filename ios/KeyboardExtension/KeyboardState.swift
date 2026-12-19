@@ -189,6 +189,16 @@ final class KeyboardState {
         notify()
     }
 
+    var originalTextForInsertion: String {
+        sourceText + (pinyin.isEmpty ? "" : (pinyinCandidates.first ?? pinyin))
+    }
+
+    func clearAfterOriginalInsert() {
+        clearContext()
+        resetComposition()
+        notify()
+    }
+
     func clearAfterInsert() {
         if !sourceText.isEmpty, !translation.isEmpty {
             previousSource = sourceText

@@ -9,6 +9,12 @@ Run the matrix in Messages/SMS, WhatsApp, Telegram, Instagram or another social 
 Run purchase-state testing with App Store sandbox/TestFlight and Google Play license testers/internal track. On iOS, include interrupted activation followed by relaunch so unfinished StoreKit transactions are retried and finished only after service delivery. On Android, include acknowledgement failure followed by app resume/Restore so acknowledgement is retried. Verify that losing Pro clears only cloud results and never the local source draft, Hangul composition, or Pinyin composition.
 
 
+## iOS original-text insertion
+
+Verify the explicit Insert original action with Full Access disabled, network disconnected, an unavailable provider, and expired or missing cloud entitlement. Test Latin text, composed Hangul, selected and pending Pinyin candidates, unknown literal Pinyin, whitespace, and repeated insertions. Original insertion must not initiate a translation request, must clear composition after the insertion, and must not automatically substitute source text for translated text.
+
+In Live mode, verify that a safely identified translated fragment is removed before inserting the original. With a moved cursor, changed host text or unavailable context, do not modify an unidentified fragment or append a duplicate. A failed first Live insertion with no committed fragment must still permit original insertion. If a previously committed fragment cannot be safely removed, both commit paths and Live mode switching are blocked; the user reviews the host field and explicitly selects Discard draft to clear local composition without modifying host text. Verify that subsequent typing works and that a changed document does not inherit the previous document's draft or warning. Confirm layout and accessibility of both commit buttons in supported orientations.
+
 ## M6 lifecycle matrix
 
 Follow `M6_PHASE_B.md`. First verify Apple sandbox `TEST` delivery and Google Play Console's authenticated test publish, then exercise App Store V2 and Play RTDN delivery for renewal, cancellation while current, grace, hold, pause where applicable, expiration, refund/revocation, recovery, upgrade/downgrade, and resubscribe. Replay the same event ID and deliver an older event after a newer event to verify idempotency/version ordering. Confirm a previously issued bearer token is rejected immediately after the durable entitlement becomes inactive.
