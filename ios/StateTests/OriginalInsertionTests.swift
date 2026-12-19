@@ -70,6 +70,43 @@ struct OriginalInsertionTests {
         }
     }
 
+    @Test func pinyinPreservesLiteralSpacesWithoutComposition() {
+        withState(source: "zh-Hans") { state in
+            state.type(" ")
+            state.type(" ")
+            #expect(state.originalTextForInsertion == "  ")
+            state.clearAfterOriginalInsert()
+            for key in ["n", "i"] { state.type(key) }
+            state.choosePinyinCandidate("尼")
+            state.type(" ")
+            for key in ["1", "2", " ", "3"] { state.type(key) }
+            #expect(state.originalTextForInsertion == "尼 12 3")
+            state.backspace()
+            #expect(state.originalTextForInsertion == "尼 12 ")
+            state.backspace()
+            #expect(state.originalTextForInsertion == "尼 12")
+            #expect(!state.canCommit)
+            #expect(!state.isTranslating)
+        }
+    }
+
+    @Test func pinyinSpaceCommitsPendingCandidateOrFallback() {
+        withState(source: "zh-Hans") { state in
+            for key in ["n", "i", " "] { state.type(key) }
+            #expect(state.sourceText == "你")
+            #expect(state.pinyin.isEmpty)
+            #expect(state.pinyinCandidates.isEmpty)
+            state.type(" ")
+            for key in ["z", "z", " "] { state.type(key) }
+            #expect(state.sourceText == "你 zz")
+            state.type(" ")
+            for key in ["n", "i", ".", ",", "?", "!"] { state.type(key) }
+            #expect(state.originalTextForInsertion == "你 zz 你。，？！")
+            state.clearAfterOriginalInsert()
+            #expect(state.originalTextForInsertion.isEmpty)
+        }
+    }
+
     @Test func composedHangulIsPreserved() {
         withState(source: "ko") { state in
             state.type("ㅎ")
